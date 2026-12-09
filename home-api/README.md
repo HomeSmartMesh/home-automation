@@ -15,7 +15,7 @@ python3 -m venv .venv
 .venv/bin/python smoke.py
 ```
 
-For systemd, install `server.py`, `state.py`, `lighting.py`, `hue_read.py` and the virtual environment under `/opt/home-automation-api`. Install `config.silent.json` as `/etc/home-automation-api/config.json` and the unit as `/etc/systemd/system/home-automation-api.service`. Create the environment file if the broker needs credentials or when configuring ingress. Systemd creates the SQLite directory. Keep a database backup during updates and stop the service before copying the live SQLite database files or use SQLite's backup API.
+For systemd, install `server.py`, `state.py`, `lighting.py`, `hue_read.py`, `zigbee_health.py` and the virtual environment under `/opt/home-automation-api`. Install `config.silent.json` as `/etc/home-automation-api/config.json` and the unit as `/etc/systemd/system/home-automation-api.service`. Create the environment file if the broker needs credentials or when configuring ingress. Systemd creates the SQLite directory. Keep a database backup during updates and stop the service before copying the live SQLite database files or use SQLite's backup API.
 
 | Setting | Owner and meaning |
 | --- | --- |
@@ -56,8 +56,10 @@ POST commands with a UUID request ID, entity ID and typed value. Retries reuse t
 
 `GET /api/home/v1/state` includes the server-configured `lightingRooms`. Legacy clients can still use `hue.lights` and `outlets`. The latter reports `powerW` for explicitly metered sockets, with the same observation metadata as the switch state.
 
-`POST /api/home/v1/lighting/commands` accepts a JSON object with `scope` (`all`, `room` or `light`), `id` (empty for `all`), `field` (`on` or `brightness`), and `value` (Boolean or integer from 1 to 100). The house-wide command accepts only `on: false`. Room switching includes lighting outlets. Brightness applies only to dimmable Hue lights and turns them on at the requested level. Sonos and PC never participate in a lighting command.
+`POST /api/home/v1/lighting/commands` accepts a JSON object with `scope` (`all`, `room` or `light`), `id` (empty for `all`), `field` (`on` or `brightness`), and `value` (Boolean or integer from 1 to 100). The house-wide command accepts only `on: false`. Room switching includes lighting outlets. Brightness applies only to dimmable Hue lights and turns them on at the requested level. Sonos and PC are outside the lighting inventory. Corridor has a status-only tile and is excluded from all lighting commands. Room power summarizes the available, verified members. Switching a Hue light on restores 50% brightness if its reported previous level was 1%, the setting left by the existing wall-switch fade or DIM action.
 
 The API serializes lighting commands and returns a status for each targeted light. It uses Hue readback or a live Zigbee report to confirm the new state. An interrupted or unconfirmed request is never retried automatically. Room and house commands can partially succeed when some lights are unavailable. Wall-switch automation can still change lights after an app command.
 
 Fresh installations default to read-only. For the existing Silent user deployment, run `sh user/update-lighting.sh --enable-lighting` to update the runtime and enable the lighting route. Use `--read-only` to deploy the same inventory with controls disabled. The script merges the new inventory into the live config, preserves heating's existing write setting, checks the API after restart and restores the previous files if the check fails. The optional bearer gate applies to both command routes.
+
+When zigbee_base_topic is configured, Silent periodically requests Zigbee2MQTT's coordinator health check and reports the result in zigbee2mqttHealthy. A successful response must match the current transaction. The MQTT broker has its own independent status.

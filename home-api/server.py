@@ -12,6 +12,7 @@ import paho.mqtt.client as mqtt
 from hue_read import HueReader
 from lighting import Lighting
 from state import HomeState, RequestError
+from zigbee_health import ZigbeeHealth
 
 
 PREFIX = "/api/home/v1"
@@ -146,9 +147,15 @@ def main():
 
     state = HomeState(config, args.database, publish)
 
+    zigbee_base = config.get("zigbee_base_topic")
+    zigbee = ZigbeeHealth(zigbee_base, state) if zigbee_base else None
+
     def on_connect(client, userdata, flags, result, properties):
         if not result.is_failure:
-            client.subscribe([(topic, 1) for topic in state.routes])
+            topics = list(state.routes)
+            if zigbee:
+                topics.append(zigbee.response_topic)
+            client.subscribe([(topic, 1) for topic in topics])
 
     def on_subscribe(client, userdata, message_id, reasons, properties):
         state.broker_status(bool(reasons) and all(not reason.is_failure for reason in reasons))
@@ -161,7 +168,10 @@ def main():
             data = json.loads(message.payload)
         except (ValueError, UnicodeError):
             return
-        state.observe(message.topic, data, message.retain)
+        if zigbee and message.topic == zigbee.response_topic:
+            zigbee.observe(data, message.retain)
+        else:
+            state.observe(message.topic, data, message.retain)
 
     hue_bridge = os.environ.get("HOME_API_HUE_BRIDGE")
     hue_pairing = os.environ.get("HOME_API_HUE_PAIRING_FILE")
@@ -181,9 +191,13 @@ def main():
         client.loop_start()
         if hue:
             hue.start()
+        if zigbee:
+            zigbee.start()
         try:
             server.serve_forever()
         finally:
+            if zigbee:
+                zigbee.stop()
             client.disconnect()
             client.loop_stop()
             if hue:

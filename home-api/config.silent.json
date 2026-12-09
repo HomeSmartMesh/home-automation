@@ -198,7 +198,14 @@
         {
           "id": "hue:42",
           "name": "Entrance White 5"
-        },
+        }
+      ]
+    },
+    {
+      "id": "corridor",
+      "name": "Corridor",
+      "monitor_only": true,
+      "lights": [
         {
           "id": "hue:26",
           "name": "corridor"
@@ -233,5 +240,6 @@
         }
       ]
     }
-  ]
+  ],
+  "zigbee_base_topic": "lzig"
 }

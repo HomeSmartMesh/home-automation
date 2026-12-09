@@ -36,6 +36,7 @@ class HomeState:
         self.changed = threading.Condition()
         self.revision = 0
         self.connected = False
+        self.zigbee_healthy = None
         self.live = set()
         self.db = sqlite3.connect(database, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
@@ -106,6 +107,7 @@ class HomeState:
             if self.connected != connected:
                 self.live.clear()
                 self.connected = connected
+                self.zigbee_healthy = None
                 self.notify()
 
     def observe(self, topic, message, retained):
@@ -198,6 +200,12 @@ class HomeState:
         fresh = self.connected and field in self.live and 0 <= age < ttl
         return {"value": value, "observedAt": observed, "timestampSource": source, "fresh": fresh}
 
+    def report_zigbee_health(self, healthy):
+        with self.changed:
+            if self.connected and self.zigbee_healthy != healthy:
+                self.zigbee_healthy = healthy
+                self.notify()
+
     def broker_connected(self):
         with self.changed:
             return self.connected
@@ -221,6 +229,7 @@ class HomeState:
             result = {
                 "revision": self.revision,
                 "brokerConnected": self.connected,
+                "zigbee2mqttHealthy": self.zigbee_healthy,
                 "light": {
                     "id": self.light["id"], "on": light, "command": latest.get(self.light["id"]),
                     "writable": writes and light["fresh"] and self.light["id"] not in active

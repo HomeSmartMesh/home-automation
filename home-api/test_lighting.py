@@ -1,11 +1,14 @@
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from hue_read import parse_lights
 from lighting import Lighting
 from state import HomeState, RequestError
+from zigbee_health import ZigbeeHealth
 
 
 class FixtureHue:
@@ -15,6 +18,10 @@ class FixtureHue:
         self.lights = {
             "18": {"name": "Bed Malm", "state": {"on": True, "bri": 127, "reachable": True}},
             "20": {"name": "Kitchen", "state": {"on": True, "bri": 127, "reachable": False}},
+            "26": {"name": "corridor", "state": {"on": True, "bri": 127, "reachable": False}},
+            "12": {"name": "Entrance White 1", "state": {"on": False, "bri": 127, "reachable": True}},
+            "45": {"name": "Toilet1", "state": {"on": False, "bri": 1, "reachable": True}},
+            "43": {"name": "Toilet", "state": {"on": True, "bri": 127, "reachable": False}},
         }
 
     def refresh(self):
@@ -72,11 +79,25 @@ class LightingTest(unittest.TestCase):
         self.assertEqual(results["poster"], "confirmed")
         self.assertEqual(results["hue:18"], "confirmed")
         self.assertEqual(results["hue:20"], "unavailable")
+        self.assertNotIn("hue:26", results)
         self.assertNotIn("pc", results)
         self.assertNotIn("sonos-front", results)
         self.assertTrue(all(topic in ("lzig/poster socket/set", "lzig/lifx socket/set")
                             for topic, _ in self.published))
         self.assertFalse(self.state.snapshot()["heating"]["writable"])
+
+    def test_room_ignores_unreachable_cached_power_and_monitor_only_lights(self):
+        rooms = {room["id"]: room for room in self.state.snapshot()["lightingRooms"]}
+        self.assertFalse(rooms["hallway"]["on"])
+        self.assertFalse(rooms["toilet"]["on"])
+        self.assertIsNone(rooms["corridor"]["on"])
+        self.assertFalse(rooms["corridor"]["controllable"])
+
+    def test_hue_power_on_recovers_from_wall_switch_minimum_brightness(self):
+        results = self.command("room", "toilet", "on", True)
+        self.assertEqual(self.hue.calls, [("45", "brightness", 50)])
+        self.assertEqual(results["hue:45"], "confirmed")
+        self.assertEqual(results["hue:43"], "unavailable")
 
     def test_write_gate_and_invalid_scope_send_nothing(self):
         for request in [("all", "", "on", True), ("light", "pc", "on", False)]:
@@ -87,3 +108,27 @@ class LightingTest(unittest.TestCase):
             self.command("room", "bedroom", "on", False)
         self.assertEqual(self.published, [])
         self.assertEqual(self.hue.calls, [])
+
+
+class ZigbeeHealthTest(unittest.TestCase):
+    def test_only_accepts_a_live_response_to_the_current_probe(self):
+        state = Mock()
+        state.broker_connected.return_value = True
+        probe = ZigbeeHealth("lzig", state)
+        done = threading.Event()
+        state.report_zigbee_health.side_effect = lambda _: done.set()
+
+        def publish(topic, data):
+            self.assertEqual(topic, "lzig/bridge/request/health_check")
+            healthy = {"status": "ok", "data": {"healthy": True}}
+            probe.observe({**healthy, "transaction": "previous"}, retained=False)
+            probe.observe({**healthy, **data}, retained=True)
+            self.assertIsNone(probe.reply)
+            probe.observe({**healthy, **data}, retained=False)
+            return True
+
+        state.publish.side_effect = publish
+        probe.start()
+        self.addCleanup(probe.stop)
+        self.assertTrue(done.wait(2))
+        state.report_zigbee_health.assert_called_once_with(True)

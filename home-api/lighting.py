@@ -21,6 +21,7 @@ class Lighting:
         outlets = {item["id"]: item for item in snapshot["outlets"]}
         rooms = []
         for room in self.rooms:
+            controllable = not room.get("monitor_only", False)
             lights = []
             for entry in room["lights"]:
                 entity = entry["id"]
@@ -31,13 +32,20 @@ class Lighting:
                     snapshot["hue"]["reachable"] and device.get("on", {}).get("fresh", False)
                     if dimmable else snapshot["brokerConnected"] and entity in self.outlets
                 )
+                on = device.get("on")
                 lights.append({
                     "id": entity, "name": device.get("name", entry["name"]),
-                    "on": device.get("on"), "brightness": device.get("brightness"),
+                    "on": on, "brightness": device.get("brightness"),
+                    "available": bool(available),
                     "dimmable": dimmable and device.get("dimmable", False),
-                    "writable": self.writes and bool(available),
+                    "writable": controllable and self.writes and bool(available),
                 })
-            rooms.append({"id": room["id"], "name": room["name"], "lights": lights})
+            known = [light["on"]["value"] for light in lights
+                     if light["available"] and light["on"] and light["on"]["fresh"]]
+            rooms.append({
+                "id": room["id"], "name": room["name"], "controllable": controllable,
+                "on": any(known) if known else None, "lights": lights,
+            })
         return rooms
 
     def submit(self, body):
@@ -58,6 +66,7 @@ class Lighting:
         try:
             targets = [
                 light for room in self.state.snapshot()["lightingRooms"]
+                if room["controllable"]
                 for light in room["lights"]
                 if scope == "all" or (scope == "room" and room["id"] == entity)
                 or (scope == "light" and light["id"] == entity)
@@ -70,12 +79,22 @@ class Lighting:
             self.control.release()
 
     def apply(self, targets, field, value):
+        # Hue restores its previous level on a plain ON, including a barely visible
+        # setting left by the existing wall-switch fade or DIM action.
+        commands = {
+            light["id"]: ("brightness", 50)
+            if field == "on" and value and light["dimmable"]
+            and (light.get("brightness") or {}).get("value") == 1
+            else (field, value)
+            for light in targets
+        }
+
         def send(light):
             entity = light["id"]
             if not light["writable"]:
                 return "unavailable"
             if entity.startswith("hue:"):
-                return "pending" if self.hue and self.hue.set_light(entity[4:], field, value) else "failed"
+                return "pending" if self.hue and self.hue.set_light(entity[4:], *commands[entity]) else "failed"
             outlet = self.outlets[entity]
             accepted = self.state.publish(outlet["topic"] + "/set", {"state": "ON" if value else "OFF"})
             return "pending" if accepted else "failed"
@@ -92,8 +111,9 @@ class Lighting:
             with self.state.changed:
                 for room in self.state.snapshot()["lightingRooms"]:
                     for light in room["lights"]:
-                        if results.get(light["id"]) == "pending" and self.matches(light, field, value, started):
-                            results[light["id"]] = "confirmed"
+                        entity = light["id"]
+                        if results.get(entity) == "pending" and self.matches(light, *commands[entity], started):
+                            results[entity] = "confirmed"
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or "pending" not in results.values():
                     break

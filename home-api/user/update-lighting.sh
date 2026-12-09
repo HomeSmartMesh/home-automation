@@ -11,7 +11,7 @@ source_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 runtime="$HOME/.local/share/home-automation-api/runtime"
 config="$HOME/.config/home-automation-api/config.json"
 backup=$(mktemp -d "$HOME/.local/share/home-automation-api/before-lighting.XXXXXXXX")
-files="server.py state.py hue_read.py lighting.py"
+files="server.py state.py hue_read.py lighting.py zigbee_health.py"
 unit=home-automation-api.service
 
 cp -p "$config" "$backup/config.json"
@@ -43,6 +43,7 @@ outlets = {item["id"]: item for item in config.get("outlets", [])}
 for record in template["outlets"]:
     outlets[record["id"]] = {**record, **outlets.get(record["id"], {})}
 config.update(lighting_rooms=template["lighting_rooms"], outlets=list(outlets.values()),
+              zigbee_base_topic=template["zigbee_base_topic"],
               allow_lighting_writes=sys.argv[3] == "true")
 temporary = path.with_suffix(".lighting-next")
 os.umask(0o077)
