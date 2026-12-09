@@ -15,7 +15,7 @@ python3 -m venv .venv
 .venv/bin/python smoke.py
 ```
 
-For systemd, install `server.py`, `state.py`, `lighting.py`, `hue_read.py`, `zigbee_health.py` and the virtual environment under `/opt/home-automation-api`. Install `config.silent.json` as `/etc/home-automation-api/config.json` and the unit as `/etc/systemd/system/home-automation-api.service`. Create the environment file if the broker needs credentials or when configuring ingress. Systemd creates the SQLite directory. Keep a database backup during updates and stop the service before copying the live SQLite database files or use SQLite's backup API.
+For systemd, install `server.py`, `state.py`, `lighting.py`, `hue_read.py`, `zigbee_health.py` and the heating control module and the virtual environment under `/opt/home-automation-api`. Install `config.silent.json` as `/etc/home-automation-api/config.json` and the unit as `/etc/systemd/system/home-automation-api.service`. Create the environment file if the broker needs credentials or when configuring ingress. Systemd creates the SQLite directory. Keep a database backup during updates and stop the service before copying the live SQLite database files or use SQLite's backup API.
 
 | Setting | Owner and meaning |
 | --- | --- |
@@ -37,7 +37,7 @@ Verify the Caddy Linux binary against the [official release checksums](https://g
 
 For Android, copy only the public root from `~/.local/share/home-console-ingress/caddy/pki/authorities/local/root.crt` and package it with the app for the scoped Silent host. Keep Caddy's CA data directory protected and persistent. The [Home Console build instructions](https://github.com/HomeSmartMesh/home-console/tree/main/android) describe generating those resources.
 
-The five configured room reports are returned in `heatingRooms`. The legacy `heating` object still addresses the living room for existing clients. Additional rooms are read-only. Add new room mappings through `heating_rooms` in the deployment config.
+The five configured room reports are returned in `heatingRooms`. The legacy `heating` object still addresses the living room for existing clients. Room controls and presets are exposed separately from the legacy command path. Add new room mappings through `heating_rooms` in the deployment config.
 
 The Hue reader uses the existing paired bridge credential from the path in `HOME_API_HUE_PAIRING_FILE` and bridge IP in `HOME_API_HUE_BRIDGE`. The API talks to the paired bridge directly for app commands. The existing worker continues handling wall switches and their automation. Device metadata uses a valid gateway `last_seen` timestamp when available, otherwise a live reception time or unknown time on a retained-only reading. Hue shows bridge check time rather than a device timestamp.
 
@@ -60,6 +60,16 @@ POST commands with a UUID request ID, entity ID and typed value. Retries reuse t
 
 The API serializes lighting commands and returns a status for each targeted light. It uses Hue readback or a live Zigbee report to confirm the new state. An interrupted or unconfirmed request is never retried automatically. Room and house commands can partially succeed when some lights are unavailable. Wall-switch automation can still change lights after an app command.
 
-Fresh installations default to read-only. For the existing Silent user deployment, run `sh user/update-lighting.sh --enable-lighting` to update the runtime and enable the lighting route. Use `--read-only` to deploy the same inventory with controls disabled. The script merges the new inventory into the live config, preserves heating's existing write setting, checks the API after restart and restores the previous files if the check fails. The optional bearer gate applies to both command routes.
+Fresh installations default to read-only. For the existing Silent user deployment, run `sh user/update-lighting.sh --enable-lighting` to update the runtime and enable the lighting route. Use `--read-only` to deploy the same inventory with lighting and heating controls disabled. The script merges the new inventory into the live config, preserves heating's existing write setting, checks the API after restart and restores the previous files if the check fails. The optional bearer gate applies to both command routes.
 
 When zigbee_base_topic is configured, Silent periodically requests Zigbee2MQTT's coordinator health check and reports the result in zigbee2mqttHealthy. A successful response must match the current transaction. The MQTT broker has its own independent status.
+
+## Heating controls
+
+GET /api/home/v1/state includes controls and presets for each configured room and the heatingAway target. Silent's Away target is 12 °C. Both settings and device topics are in config.silent.json.
+
+POST /api/home/v1/heating/commands accepts a requestId UUID and either scope room with an id and valueC, or scope away. The server validates each room and uses the configured Away target for the house command. The new route uses half-degree increments within the commissioned 5–27 °C range. It returns a result for each requested room and uses the existing SQLite command records for deduplication and confirmation.
+
+Stale thermostats receive a read request before any write. Silent only writes the occupied setpoint and keeps heat_cut.service in charge of system mode and window behavior. Bathroom participates in Away and has manual controls, with no room presets. A room that cannot provide a live target is reported as unavailable. Unconfirmed commands are never replayed automatically.
+
+Run sh user/update-lighting.sh --enable-heating to update an existing user deployment and enable the dedicated heating route. Use --disable-heating to turn it off. Either flag preserves the existing lighting and legacy write settings. Fresh deployments default to controls off. The optional bearer gate applies to this route as well.

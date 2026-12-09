@@ -46,7 +46,8 @@ def main(directory):
     (directory / "mosquitto.conf").write_text(
         f"listener {broker_port} 127.0.0.1\nallow_anonymous true\n", encoding="utf-8")
     config = json.loads((ROOT / "config.silent.json").read_text())
-    config.update(port=broker_port, listen_port=web_port, allow_writes=True, allow_lighting_writes=True)
+    config.update(port=broker_port, listen_port=web_port, allow_writes=True,
+                  allow_lighting_writes=True, allow_heating_writes=True)
     (directory / "config.json").write_text(json.dumps(config), encoding="utf-8")
     root_url = f"http://127.0.0.1:{web_port}/api/home/v1"
     origin = f"http://127.0.0.1:{web_port}"
@@ -116,7 +117,10 @@ def main(directory):
         device.loop_start()
         light_topic = config["light"]["topic"]
         heat_topic = config["heating"]["topic"]
-        device.subscribe([(light_topic + "/set", 0), (heat_topic + "/set", 0)])
+        bedroom_topic = next(room["topic"] for room in config["heating_rooms"] if room["id"] == "bedroom")
+        device.subscribe([(topic, 0) for topic in (
+            light_topic + "/set", heat_topic + "/set", bedroom_topic + "/get", bedroom_topic + "/set",
+        )])
         assert subscribed.wait(5)
         for topic, data in ((light_topic, {"state": "OFF"}),
                             (heat_topic, {"occupied_heating_setpoint": 20}),
@@ -145,12 +149,14 @@ def main(directory):
         assert read("/state")["light"]["on"]["value"] is True
         previous_handler = device.on_message
 
-        def fake_lamp(client, userdata, message):
+        def simulated_feedback(client, userdata, message):
             previous_handler(client, userdata, message)
-            if message.topic == light_topic + "/set":
+            if message.topic in (light_topic + "/set", bedroom_topic + "/set"):
                 client.publish(message.topic.removesuffix("/set"), message.payload, qos=1)
+            if message.topic == bedroom_topic + "/get":
+                client.publish(bedroom_topic, '{"occupied_heating_setpoint":19,"system_mode":"off"}', qos=1)
 
-        device.on_message = fake_lamp
+        device.on_message = simulated_feedback
         lighting = {"scope": "room", "id": "bedroom", "field": "on", "value": False}
         result = read("/lighting/commands", lighting)
         statuses = {item["id"]: item["status"] for item in result["results"]}
@@ -160,7 +166,15 @@ def main(directory):
         }, statuses
         assert writes.get(timeout=5) == (light_topic + "/set", {"state": "OFF"})
         assert read("/state")["light"]["on"]["value"] is False
-        print("Isolated MQTT, lighting HTTP and two-client SSE smoke passed")
+        adjustment = {"scope": "room", "requestId": str(uuid4()), "id": "bedroom", "valueC": 20.5}
+        assert read("/heating/commands", adjustment) == {
+            "results": [{"id": "bedroom", "status": "confirmed"}],
+        }
+        assert writes.get(timeout=5) == (bedroom_topic + "/get", {"occupied_heating_setpoint": ""})
+        assert writes.get(timeout=5) == (bedroom_topic + "/set", {"occupied_heating_setpoint": 20.5})
+        bedroom = next(room for room in read("/state")["heatingRooms"] if room["id"] == "bedroom")
+        assert bedroom["targetC"]["value"] == 20.5 and bedroom["mode"]["value"] == "off"
+        print("Isolated MQTT, lighting and heating HTTP, and two-client SSE smoke passed")
     finally:
         device.disconnect()
         device.loop_stop()

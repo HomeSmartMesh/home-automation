@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import paho.mqtt.client as mqtt
 
+from heating_control import HeatingControl
 from hue_read import HueReader
 from lighting import Lighting
 from state import HomeState, RequestError
@@ -96,7 +97,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.events(principal)
             elif method == "GET" and path.startswith(PREFIX + "/commands/"):
                 self.json_response(200, state.command(principal, path.rsplit("/", 1)[-1]))
-            elif method == "POST" and path in (PREFIX + "/commands", PREFIX + "/lighting/commands"):
+            elif method == "POST" and path in (
+                PREFIX + "/commands", PREFIX + "/lighting/commands", PREFIX + "/heating/commands",
+            ):
                 self.authorize_write()
                 if self.headers.get_content_type() != "application/json":
                     raise RequestError(415, "Expected application/json")
@@ -109,6 +112,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError(400, "Invalid JSON command") from None
                 if path == PREFIX + "/lighting/commands":
                     self.json_response(200, state.lighting.submit(body))
+                elif path == PREFIX + "/heating/commands":
+                    self.json_response(200, self.server.heating.submit(principal, body))
                 else:
                     result = state.submit(principal, body)
                     self.json_response(202 if result["status"] == "pending" else 200, result)
@@ -185,6 +190,7 @@ def main():
     client.on_message = on_message
     with ThreadingHTTPServer(("127.0.0.1", config["listen_port"]), Handler) as server:
         server.state = state
+        server.heating = HeatingControl(state)
         server.origin = os.environ.get("HOME_API_ORIGIN")
         server.write_token = os.environ.get("HOME_API_WRITE_TOKEN")
         client.connect_async(config["broker"], config["port"])

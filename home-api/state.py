@@ -67,6 +67,10 @@ class HomeState:
         self.lighting = None
         self.heating = config["heating"]
         self.heating_rooms = [self.heating, *config.get("heating_rooms", [])]
+        self.heating_by_id = {room["id"]: room for room in self.heating_rooms}
+        self.command_entities = {"on": self.light["id"], **{
+            self.room_field(room, "targetC"): room["id"] for room in self.heating_rooms
+        }}
         self.outlets = config.get("outlets", [])
         self.routes = {
             self.light["topic"]: [("on", "state")],
@@ -77,7 +81,7 @@ class HomeState:
                 self.routes[outlet["topic"]].append((f"power:{outlet['id']}", "power"))
         for room in self.heating_rooms:
             self.routes.setdefault(room["topic"], []).extend([
-                (self.room_field(room, "targetC"), room.get("setpoint_property", self.heating["setpoint_property"])),
+                (self.room_field(room, "targetC"), self.setpoint_property(room)),
                 (self.room_field(room, "thermostatC"), "local_temperature"),
                 (self.room_field(room, "mode"), "system_mode"),
             ])
@@ -88,6 +92,21 @@ class HomeState:
     def room_field(self, room, field):
         # Keep the existing primary-zone database keys and command tracking.
         return field if room is self.heating else f"heating:{room['id']}:{field}"
+
+    def setpoint_property(self, room):
+        return room.get("setpoint_property", self.heating["setpoint_property"])
+
+    def heating_limits(self, room, dedicated):
+        minimum = room.get("min_c", self.heating["min_c"])
+        maximum = room.get("max_c", self.heating["max_c"])
+        step = room.get("control_step_c", 0.5) if dedicated else self.heating["step_c"]
+        return minimum, maximum, step
+
+    def validate_heating_target(self, room, value, dedicated):
+        minimum, maximum, step = self.heating_limits(room, dedicated)
+        steps = (value - minimum) / step
+        if not minimum <= value <= maximum or not math.isclose(steps, round(steps)):
+            raise RequestError(400, "Setpoint outside supported limits or increment")
 
     def room_snapshot(self, room):
         ttl = room.get("fresh_seconds", self.heating["fresh_seconds"])
@@ -154,13 +173,14 @@ class HomeState:
                 (field, json.dumps(value), observed, source),
             )
         self.observations[field] = (value, observed, source if observed is not None else "unknown")
-        if not retained and field in ("on", "targetC"):
+        if not retained and field in self.command_entities:
             self.expire()
-            entity = self.light if field == "on" else self.heating
+            entity = self.command_entities[field]
+            # Zigbee2MQTT can report last_seen at whole-second precision.
             self.db.execute(
                 """UPDATE commands SET status='confirmed'
-                   WHERE entity=? AND value=? AND status='pending' AND deadline-?<=?""",
-                (entity["id"], json.dumps(value), self.config["command_timeout_seconds"], observed),
+                   WHERE entity=? AND value=? AND status='pending' AND CAST(deadline-? AS INTEGER)<=?""",
+                (entity, json.dumps(value), self.config["command_timeout_seconds"], observed),
             )
         return True
 
@@ -214,10 +234,19 @@ class HomeState:
         with self.changed, self.db:
             self.expire()
             light = self.reading("on", self.light["fresh_seconds"])
-            heating_rooms = [self.room_snapshot(room) for room in self.heating_rooms]
-            primary = heating_rooms[0]
             active = {row["entity"] for row in self.db.execute(
                 "SELECT entity FROM commands WHERE status='pending'")}
+            heating_enabled = bool(self.config.get("allow_heating_writes")) and self.connected
+            heating_rooms = []
+            for room in self.heating_rooms:
+                minimum, maximum, step = self.heating_limits(room, dedicated=True)
+                heating_rooms.append({
+                    **self.room_snapshot(room),
+                    "control": {"minC": minimum, "maxC": maximum, "stepC": step,
+                                "presets": room.get("presets", []),
+                                "writable": heating_enabled and room["id"] not in active},
+                })
+            primary = heating_rooms[0]
             latest = {}
             for entity in (self.light, self.heating):
                 row = self.db.execute(
@@ -243,6 +272,7 @@ class HomeState:
                 ],
                 "hue": self.hue,
                 "heatingRooms": heating_rooms,
+                "heatingAway": {"targetC": self.config.get("heating_away_c"), "writable": heating_enabled},
                 "heating": {
                     **primary,
                     "command": latest.get(self.heating["id"]),
@@ -268,7 +298,7 @@ class HomeState:
             return {"requestId": row["id"], "entityId": row["entity"],
                     "value": json.loads(row["value"]), "status": row["status"]}
 
-    def submit(self, principal, body):
+    def submit(self, principal, body, dedicated_heating=False):
         if not isinstance(body, dict):
             raise RequestError(400, "Expected a JSON object")
         try:
@@ -277,20 +307,22 @@ class HomeState:
             value = body["value"]
         except (KeyError, TypeError, ValueError, AttributeError):
             raise RequestError(400, "Expected requestId UUID, entityId and value")
-        if entity_id == self.light["id"] and type(value) is bool:
+        if not isinstance(entity_id, str):
+            raise RequestError(400, "Invalid entity ID")
+        heating = (self.heating_by_id.get(entity_id) if dedicated_heating
+                   else self.heating if entity_id == self.heating["id"] else None)
+        if not dedicated_heating and entity_id == self.light["id"] and type(value) is bool:
             kind = "light"
             entity = self.light
             field = "on"
             payload = {"state": "ON" if value else "OFF"}
-        elif entity_id == self.heating["id"] and number(value):
+        elif heating is not None and number(value):
             kind = "heating"
-            entity = self.heating
+            entity = heating
             field = "targetC"
-            steps = (value - entity["min_c"]) / entity["step_c"]
-            if not entity["min_c"] <= value <= entity["max_c"] or not math.isclose(steps, round(steps)):
-                raise RequestError(400, "Setpoint outside supported limits or increment")
+            self.validate_heating_target(heating, value, dedicated_heating)
             value = float(value)
-            payload = {entity["setpoint_property"]: value}
+            payload = {self.setpoint_property(heating): value}
         else:
             raise RequestError(400, "Unknown entity or invalid value")
         # JSON numbers have the same semantics regardless of integer encoding.
@@ -305,10 +337,20 @@ class HomeState:
                 if previous["entityId"] != entity_id or previous["value"] != value:
                     raise RequestError(409, "Request ID was used for a different command")
                 return previous
-            snapshot = self.snapshot()[kind]
-            if not snapshot["writable"]:
+            if dedicated_heating:
+                self.expire()
+                reading = self.room_snapshot(entity)[field]
+                active = self.db.execute(
+                    "SELECT 1 FROM commands WHERE entity=? AND status='pending'", (entity_id,),
+                ).fetchone()
+                writable = self.config.get("allow_heating_writes") and reading["fresh"] and not active
+            else:
+                snapshot = self.snapshot()[kind]
+                reading = snapshot[field]
+                writable = snapshot["writable"]
+            if not writable:
                 raise RequestError(409, "Control is unavailable or has a pending command")
-            status = "confirmed" if snapshot[field]["value"] == value else "pending"
+            status = "confirmed" if reading["value"] == value else "pending"
             with self.db:
                 self.db.execute("INSERT INTO commands VALUES (?, ?, ?, ?, ?, ?)",
                                 (principal, request_id, entity_id, encoded, status,

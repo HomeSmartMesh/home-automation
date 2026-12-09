@@ -1,17 +1,27 @@
 #!/bin/sh
 set -eu
 
-case "${1:-}" in
-    --enable-lighting) enable=true ;;
-    --read-only) enable=false ;;
-    *) printf '%s\n' 'Usage: sh user/update-lighting.sh --enable-lighting|--read-only' >&2; exit 2 ;;
-esac
+lighting=keep
+heating=keep
+for option in "$@"; do
+    case "$option" in
+        --enable-lighting) lighting=true ;;
+        --enable-heating) heating=true ;;
+        --disable-heating) heating=false ;;
+        --read-only) lighting=false; heating=false ;;
+        *) printf '%s\n' 'Usage: sh user/update-lighting.sh [--enable-lighting] [--enable-heating|--disable-heating|--read-only]' >&2; exit 2 ;;
+    esac
+done
+if [ "$lighting" = keep ] && [ "$heating" = keep ]; then
+    printf '%s\n' 'Select a control flag before deploying.' >&2
+    exit 2
+fi
 
 source_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 runtime="$HOME/.local/share/home-automation-api/runtime"
 config="$HOME/.config/home-automation-api/config.json"
 backup=$(mktemp -d "$HOME/.local/share/home-automation-api/before-lighting.XXXXXXXX")
-files="server.py state.py hue_read.py lighting.py zigbee_health.py"
+files="server.py state.py hue_read.py lighting.py zigbee_health.py heating_control.py"
 unit=home-automation-api.service
 
 cp -p "$config" "$backup/config.json"
@@ -30,7 +40,7 @@ rollback() {
 }
 trap rollback EXIT
 
-python3 - "$source_dir/config.silent.json" "$config" "$enable" <<'PY'
+python3 - "$source_dir/config.silent.json" "$config" "$lighting" "$heating" <<'PY'
 import json
 import os
 import sys
@@ -44,7 +54,17 @@ for record in template["outlets"]:
     outlets[record["id"]] = {**record, **outlets.get(record["id"], {})}
 config.update(lighting_rooms=template["lighting_rooms"], outlets=list(outlets.values()),
               zigbee_base_topic=template["zigbee_base_topic"],
-              allow_lighting_writes=sys.argv[3] == "true")
+              heating_away_c=template["heating_away_c"])
+rooms = {item["id"]: item for item in config.get("heating_rooms", [])}
+for room in template["heating_rooms"]:
+    rooms[room["id"]] = {**room, **rooms.get(room["id"], {}),
+                         "presets": room["presets"], "control_step_c": room["control_step_c"]}
+config["heating_rooms"] = list(rooms.values())
+for key in ("presets", "control_step_c"):
+    config["heating"][key] = template["heating"][key]
+for key, value in zip(("allow_lighting_writes", "allow_heating_writes"), sys.argv[3:]):
+    if value != "keep":
+        config[key] = value == "true"
 temporary = path.with_suffix(".lighting-next")
 os.umask(0o077)
 temporary.write_text(json.dumps(config, indent=2) + "\n")
@@ -73,12 +93,14 @@ for attempt in range(10):
         expected = [room["id"] for room in config["lighting_rooms"]]
         assert [room["id"] for room in snapshot["lightingRooms"]] == expected
         assert "pc" in [item["id"] for item in snapshot["outlets"]]
+        assert snapshot["heatingAway"]["targetC"] == config["heating_away_c"]
+        assert all("control" in room for room in snapshot["heatingRooms"])
         break
     except (OSError, ValueError, AssertionError, KeyError):
         if attempt == 9:
             raise
         time.sleep(1)
-print("Verified lighting inventory and PC socket through the loopback API.")
+print("Verified lighting inventory, PC socket and heating controls through the loopback API.")
 PY
 
 completed=true

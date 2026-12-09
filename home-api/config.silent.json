@@ -20,7 +20,22 @@
     "max_c": 27,
     "step_c": 1,
     "fresh_seconds": 3600,
-    "name": "Living room"
+    "name": "Living room",
+    "presets": [
+      {
+        "name": "Unoccupied",
+        "targetC": 16
+      },
+      {
+        "name": "Cosy",
+        "targetC": 19
+      },
+      {
+        "name": "Warm",
+        "targetC": 21
+      }
+    ],
+    "control_step_c": 0.5
   },
   "outlets": [
     {
@@ -56,25 +71,64 @@
       "id": "bedroom",
       "name": "Bedroom",
       "topic": "lzig/bedroom heat",
-      "ambient_topic": "lzig/bedroom weather"
+      "ambient_topic": "lzig/bedroom weather",
+      "presets": [
+        {
+          "name": "Day",
+          "targetC": 18
+        },
+        {
+          "name": "Night",
+          "targetC": 21
+        }
+      ],
+      "control_step_c": 0.5
     },
     {
       "id": "kitchen",
       "name": "Kitchen",
       "topic": "lzig/kitchen heat",
-      "ambient_topic": "lzig/kitchen weather"
+      "ambient_topic": "lzig/kitchen weather",
+      "presets": [
+        {
+          "name": "Unoccupied",
+          "targetC": 16
+        },
+        {
+          "name": "Warm",
+          "targetC": 20
+        }
+      ],
+      "control_step_c": 0.5
     },
     {
       "id": "bathroom",
       "name": "Bathroom",
       "topic": "lzig/bathroom heat",
-      "ambient_topic": "thread_tags/thingy02/env"
+      "ambient_topic": "thread_tags/thingy02/env",
+      "presets": [],
+      "control_step_c": 0.5
     },
     {
       "id": "office",
       "name": "Office",
       "topic": "lzig/office heat",
-      "ambient_topic": "lzig/office weather"
+      "ambient_topic": "lzig/office weather",
+      "presets": [
+        {
+          "name": "Cold",
+          "targetC": 16
+        },
+        {
+          "name": "Cosy",
+          "targetC": 20
+        },
+        {
+          "name": "Warm",
+          "targetC": 22
+        }
+      ],
+      "control_step_c": 0.5
     }
   ],
   "allow_lighting_writes": false,
@@ -241,5 +295,7 @@
       ]
     }
   ],
-  "zigbee_base_topic": "lzig"
+  "zigbee_base_topic": "lzig",
+  "allow_heating_writes": false,
+  "heating_away_c": 12
 }
