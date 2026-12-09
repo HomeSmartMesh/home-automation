@@ -1,0 +1,213 @@
+import json
+import math
+import sqlite3
+import threading
+import time
+from uuid import UUID
+
+
+class RequestError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def number(value):
+    return type(value) in (float, int) and -1e6 <= value <= 1e6
+
+
+class HomeState:
+    def __init__(self, config, database, publish, clock=time.time):
+        self.config = config
+        self.clock = clock
+        self.publish = publish
+        self.changed = threading.Condition()
+        self.revision = 0
+        self.connected = False
+        self.live = set()
+        self.db = sqlite3.connect(database, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+            PRAGMA journal_mode = WAL;
+            CREATE TABLE IF NOT EXISTS observations (
+                field TEXT PRIMARY KEY, value TEXT NOT NULL, observed REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS commands (
+                principal TEXT NOT NULL, id TEXT NOT NULL, entity TEXT NOT NULL,
+                value TEXT NOT NULL, status TEXT NOT NULL, deadline REAL NOT NULL,
+                PRIMARY KEY (principal, id)
+            );
+        """)
+        # A previous process may have published before it stopped.
+        with self.db:
+            self.db.execute("UPDATE commands SET status='unresolved' WHERE status='pending'")
+        self.observations = {
+            row["field"]: (json.loads(row["value"]), row["observed"])
+            for row in self.db.execute("SELECT * FROM observations")
+        }
+        self.light = config["light"]
+        self.heating = config["heating"]
+        self.routes = {
+            self.light["topic"]: ("on", "state"),
+            self.heating["topic"]: ("targetC", self.heating["setpoint_property"]),
+            self.heating["ambient_topic"]: ("temperatureC", "temperature"),
+        }
+
+    def notify(self):
+        self.revision += 1
+        self.changed.notify_all()
+
+    def broker_status(self, connected):
+        with self.changed:
+            if self.connected != connected:
+                self.live.clear()
+                self.connected = connected
+                self.notify()
+
+    def observe(self, topic, message, retained):
+        route = self.routes.get(topic)
+        if route is None or not isinstance(message, dict):
+            return
+        field, key = route
+        value = message.get(key)
+        if field == "on":
+            if value not in ("ON", "OFF"):
+                return
+            value = value == "ON"
+        elif not number(value):
+            return
+        else:
+            value = float(value)
+        with self.changed:
+            if not self.connected:
+                return
+            # Retained packets cannot establish a trusted observation time.
+            if retained:
+                if field in self.observations:
+                    return
+                observed = None
+            else:
+                observed = self.clock()
+                self.live.add(field)
+            with self.db:
+                if observed is not None:
+                    self.db.execute("REPLACE INTO observations VALUES (?, ?, ?)",
+                                    (field, json.dumps(value), observed))
+                    self.expire()
+                    entity = self.light if field == "on" else self.heating
+                    if field != "temperatureC":
+                        self.db.execute(
+                            """UPDATE commands SET status='confirmed'
+                               WHERE entity=? AND value=? AND status='pending'""",
+                            (entity["id"], json.dumps(value)))
+            self.observations[field] = (value, observed)
+            self.notify()
+
+    def expire(self):
+        expired = self.db.execute(
+            "UPDATE commands SET status='timed_out' WHERE status='pending' AND deadline<=?",
+            (self.clock(),))
+        if expired.rowcount:
+            self.notify()
+
+    def reading(self, field, ttl):
+        value, observed = self.observations.get(field, (None, None))
+        age = self.clock() - observed if observed is not None else -1
+        fresh = self.connected and field in self.live and 0 <= age < ttl
+        return {"value": value, "observedAt": observed, "fresh": fresh}
+
+    def snapshot(self, principal=None):
+        with self.changed, self.db:
+            self.expire()
+            light = self.reading("on", self.light["fresh_seconds"])
+            target = self.reading("targetC", self.heating["fresh_seconds"])
+            temperature = self.reading("temperatureC", self.heating["fresh_seconds"])
+            active = {row["entity"] for row in self.db.execute(
+                "SELECT entity FROM commands WHERE status='pending'")}
+            latest = {}
+            for entity in (self.light, self.heating):
+                row = self.db.execute(
+                    """SELECT id, status FROM commands WHERE principal=? AND entity=?
+                       ORDER BY rowid DESC LIMIT 1""", (principal, entity["id"])).fetchone()
+                if row:
+                    latest[entity["id"]] = {"requestId": row["id"], "status": row["status"]}
+            writes = self.config["allow_writes"]
+            return {
+                "revision": self.revision,
+                "brokerConnected": self.connected,
+                "light": {
+                    "id": self.light["id"], "on": light, "command": latest.get(self.light["id"]),
+                    "writable": writes and light["fresh"] and self.light["id"] not in active
+                },
+                "heating": {
+                    "id": self.heating["id"], "targetC": target, "temperatureC": temperature,
+                    "command": latest.get(self.heating["id"]),
+                    "minC": self.heating["min_c"], "maxC": self.heating["max_c"],
+                    "stepC": self.heating["step_c"],
+                    "writable": (writes and target["fresh"] and temperature["fresh"]
+                                 and self.heating["id"] not in active)
+                }
+            }
+
+    def command(self, principal, request_id):
+        with self.changed, self.db:
+            self.expire()
+            row = self.db.execute(
+                "SELECT * FROM commands WHERE principal=? AND id=?",
+                (principal, request_id)).fetchone()
+            if row is None:
+                raise RequestError(404, "Request ID not found")
+            return {"requestId": row["id"], "entityId": row["entity"],
+                    "value": json.loads(row["value"]), "status": row["status"]}
+
+    def submit(self, principal, body):
+        if not isinstance(body, dict):
+            raise RequestError(400, "Expected a JSON object")
+        try:
+            request_id = str(UUID(body["requestId"]))
+            entity_id = body["entityId"]
+            value = body["value"]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise RequestError(400, "Expected requestId UUID, entityId and value")
+        if entity_id == self.light["id"] and type(value) is bool:
+            kind = "light"
+            entity = self.light
+            field = "on"
+            payload = {"state": "ON" if value else "OFF"}
+        elif entity_id == self.heating["id"] and number(value):
+            kind = "heating"
+            entity = self.heating
+            field = "targetC"
+            steps = (value - entity["min_c"]) / entity["step_c"]
+            if not entity["min_c"] <= value <= entity["max_c"] or not math.isclose(steps, round(steps)):
+                raise RequestError(400, "Setpoint outside supported limits or increment")
+            value = float(value)
+            payload = {entity["setpoint_property"]: value}
+        else:
+            raise RequestError(400, "Unknown entity or invalid value")
+        # JSON numbers have the same semantics regardless of integer encoding.
+        encoded = json.dumps(value)
+        with self.changed:
+            try:
+                previous = self.command(principal, request_id)
+            except RequestError as error:
+                if error.status != 404:
+                    raise
+            else:
+                if previous["entityId"] != entity_id or previous["value"] != value:
+                    raise RequestError(409, "Request ID was used for a different command")
+                return previous
+            snapshot = self.snapshot()[kind]
+            if not snapshot["writable"]:
+                raise RequestError(409, "Control is unavailable or has a pending command")
+            status = "confirmed" if snapshot[field]["value"] == value else "pending"
+            with self.db:
+                self.db.execute("INSERT INTO commands VALUES (?, ?, ?, ?, ?, ?)",
+                                (principal, request_id, entity_id, encoded, status,
+                                 self.clock() + self.config["command_timeout_seconds"]))
+            if status == "pending" and not self.publish(entity["topic"] + "/set", payload):
+                with self.db:
+                    self.db.execute("UPDATE commands SET status='unresolved' WHERE principal=? AND id=?",
+                                    (principal, request_id))
+            self.notify()
+            return self.command(principal, request_id)

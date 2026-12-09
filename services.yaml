@@ -10,6 +10,10 @@ used:
     - influxdb: 
     - mosquitto: eclipse-mosquitto
 
+planned:
+    - home-automation-api: shared light and heating HTTP API and SSE
+    - https_ingress: same-origin routing to Astro and the shared API
+
 not_used:
     - nrf_mesh
     - roll

@@ -1,0 +1,38 @@
+# Shared Home Automation API
+
+Versioned HTTP and SSE service for the Poster Light and living-room heating. The [Home Console specification](https://github.com/HomeSmartMesh/home-console/tree/main/specification) owns the cross-repo contract. This directory owns the executable API, the Silent mappings and the deployment examples.
+
+## Reproduce
+
+Use Python 3.10 or later. Silent has Python 3.10.12. Dependencies are pinned in `requirements.txt`.
+
+```sh
+cd home-api
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest -v
+# With Mosquitto installed, run the disposable loopback integration smoke.
+.venv/bin/python smoke.py
+```
+
+For systemd, install `server.py`, `state.py` and the virtual environment under `/opt/home-automation-api`. Install `config.silent.json` as `/etc/home-automation-api/config.json` and the unit as `/etc/systemd/system/home-automation-api.service`. Create the environment file if the broker needs credentials or when configuring ingress. Systemd creates the SQLite directory. Keep a database backup during updates and stop the service before copying the live SQLite database files or use SQLite's backup API.
+
+| Setting | Owner and meaning |
+| --- | --- |
+| `config.silent.json` | Git-tracked device topics, broker, port, freshness and supported heating increments. Writes default to off. |
+| `HOME_API_ORIGIN` | Exact public HTTPS origin, with no trailing slash. Required for browser requests carrying an Origin header. |
+| `HOME_API_MQTT_USERNAME`, `HOME_API_MQTT_PASSWORD` | Optional broker credentials in the protected environment file. |
+| `nginx-home.conf.example` | Reverse proxy example for API port 8077 and Astro port 4000. Provision DNS, a trusted TLS certificate and the password file separately. |
+
+Point both clients to the ingress origin. The proxy uses HTTPS Basic authentication and overwrites `X-Home-User` with the authenticated identity. Android supplies the same credentials through its HTTP client. The API trusts this header on its loopback listener. Treat the host's local users as trusted. Keep the loopback socket off network interfaces. The ingress needs no CORS settings.
+
+## Commissioning and rollback
+
+1. Install the service with writes disabled and verify `GET /healthz` locally. Compare `GET /api/home/v1/state` via authenticated HTTPS with the current web view. Once the service sees live observations, confirm the light and heater mappings and ambient values. A retained packet alone does not establish freshness.
+2. Verify two `GET /api/home/v1/events` streams. Each starts with a complete snapshot and receives independently updated snapshots. Check browser HTTPS and phone DNS and certificate trust.
+3. Before enabling writes, start the migrated web app with `HOME_AUTOMATION_SHARED=1`. Its legacy handlers now reject writes for these two controls. Verify that other controls still use their existing paths.
+4. Verify the thermostat's window behavior before the first setpoint test. The live SPZB0001 definition exposes `occupied_heating_setpoint` at 5–30 °C and 0.5 °C increments. This installation keeps the existing web UI's 5–27 °C limits and whole-degree increments. It sets only the occupied target and leaves `heat_cut.service` in charge of window behavior.
+5. Once commissioning confirms the targets, set `allow_writes` to true and restart the API. Test one command at a time. Stop Astro briefly and verify direct API access through the proxy. Reopening either client starts from a complete snapshot.
+6. To roll back, disable API writes and restart the API before reverting the web flag. Save logs and the SQLite database for diagnosis.
+
+POST commands with a UUID request ID, entity ID and typed value. Retries reuse their request ID. The SQLite database retains IDs and outcomes in v1. A previously pending command becomes `unresolved` after restart and is never republished automatically. Fresh matching feedback confirms the observed result. A repeated request for a target already observed as fresh needs no MQTT publish.

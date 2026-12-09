@@ -1,0 +1,19 @@
+[Unit]
+Description=Home Automation shared light and heating API
+Wants=mosquitto.service
+After=mosquitto.service
+
+[Service]
+DynamicUser=yes
+StateDirectory=home-automation-api
+EnvironmentFile=-/etc/home-automation-api/environment
+ExecStart=/opt/home-automation-api/.venv/bin/python /opt/home-automation-api/server.py --config /etc/home-automation-api/config.json --database /var/lib/home-automation-api/state.db
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

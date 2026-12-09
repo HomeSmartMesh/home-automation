@@ -1,0 +1,23 @@
+{
+  "broker": "127.0.0.1",
+  "port": 1883,
+  "client_id": "home-automation-api",
+  "listen_port": 8077,
+  "allow_writes": false,
+  "command_timeout_seconds": 25,
+  "light": {
+    "id": "poster",
+    "topic": "lzig/poster socket",
+    "fresh_seconds": 900
+  },
+  "heating": {
+    "id": "livingroom",
+    "topic": "lzig/living heat",
+    "ambient_topic": "lzig/living weather",
+    "setpoint_property": "occupied_heating_setpoint",
+    "min_c": 5,
+    "max_c": 27,
+    "step_c": 1,
+    "fresh_seconds": 3600
+  }
+}
