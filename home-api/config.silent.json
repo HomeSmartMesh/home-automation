@@ -320,5 +320,130 @@
   ],
   "zigbee_base_topic": "lzig",
   "allow_heating_writes": false,
-  "heating_away_c": 12
+  "heating_away_c": 12,
+  "socket_monitors": [
+    {
+      "id": "washing-machine",
+      "name": "Washing machine",
+      "room": "Bathroom",
+      "topic": "lzig/washing machine socket",
+      "history_group": "lzig",
+      "history_name": "washing machine socket",
+      "energy_unit": "kwh"
+    },
+    {
+      "id": "dryer",
+      "name": "Dryer",
+      "room": "Bathroom",
+      "topic": "lzig/dryer socket",
+      "history_group": "lzig",
+      "history_name": "dryer socket",
+      "energy_unit": "kwh"
+    },
+    {
+      "id": "dishwasher",
+      "name": "Dishwasher",
+      "room": "Kitchen",
+      "relay_topic": "shellies/dishwasher/relay/0",
+      "history_group": "shellies",
+      "history_name": "shelly dish washer",
+      "energy_unit": "wmin"
+    },
+    {
+      "id": "microwave",
+      "name": "Microwave",
+      "room": "Kitchen",
+      "relay_topic": "shellies/microwave/relay/0",
+      "history_group": "shellies",
+      "history_name": "shelly micro wave",
+      "energy_unit": "wmin"
+    },
+    {
+      "id": "fridge",
+      "name": "Fridge",
+      "room": "Kitchen"
+    },
+    {
+      "id": "freezer",
+      "name": "Freezer",
+      "room": "Kitchen"
+    },
+    {
+      "id": "tv",
+      "name": "TV",
+      "room": "Living room",
+      "topic": "lzig/tv socket",
+      "history_group": "lzig",
+      "history_name": "tv socket",
+      "energy_unit": "kwh"
+    },
+    {
+      "id": "sonos-front",
+      "name": "Sonos Front",
+      "room": "Living room",
+      "topic": "lzig/sonos front socket",
+      "history_group": "lzig",
+      "history_name": "sonos front socket",
+      "energy_unit": "kwh"
+    },
+    {
+      "id": "sonos-rear",
+      "name": "Sonos Rear",
+      "room": "Living room",
+      "topic": "lzig/sonos rear socket",
+      "history_group": "lzig",
+      "history_name": "sonos rear socket",
+      "energy_unit": "kwh"
+    },
+    {
+      "id": "wifi-mesh",
+      "name": "Wi-Fi mesh",
+      "room": "Living room",
+      "topic": "lzig/wifi mesh socket",
+      "history_group": "lzig",
+      "history_name": "wifi mesh socket",
+      "energy_unit": "kwh"
+    },
+    {
+      "id": "routers-servers",
+      "name": "Routers and servers",
+      "room": "Living room",
+      "relay_topic": "shellies/routers-servers/relay/0",
+      "history_group": "shellies",
+      "history_name": "shelly routers servers",
+      "energy_unit": "wmin"
+    },
+    {
+      "id": "pc",
+      "name": "PC",
+      "room": "Office",
+      "topic": "lzig/pc socket",
+      "history_group": "lzig",
+      "history_name": "pc socket",
+      "energy_unit": "kwh"
+    },
+    {
+      "id": "office-lifx",
+      "name": "LIFX lamp",
+      "room": "Office",
+      "topic": "lzig/lifx socket",
+      "history_group": "lzig",
+      "history_name": "lifx socket",
+      "energy_unit": "kwh"
+    },
+    {
+      "id": "poster",
+      "name": "Poster Light",
+      "room": "Bedroom",
+      "topic": "lzig/poster socket",
+      "history_group": "lzig",
+      "history_name": "poster socket",
+      "energy_unit": "kwh"
+    }
+  ],
+  "socket_history": {
+    "url": "http://127.0.0.1:8086",
+    "org": "hsm",
+    "bucket": "mqtt"
+  }
 }

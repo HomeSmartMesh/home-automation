@@ -73,3 +73,14 @@ POST /api/home/v1/heating/commands accepts a requestId UUID and either scope roo
 Stale thermostats receive a read request before any write. Silent only writes the occupied setpoint and keeps heat_cut.service in charge of system mode and window behavior. Bathroom participates in Away and has manual controls, with no room presets. A room that cannot provide a live target is reported as unavailable. Unconfirmed commands are never replayed automatically.
 
 Run sh user/update-lighting.sh --enable-heating to update an existing user deployment and enable the dedicated heating route. Use --disable-heating to turn it off. Either flag preserves the existing lighting and legacy write settings. Fresh deployments default to controls off. The optional bearer gate applies to this route as well.
+
+
+## Read-only power meters
+
+Socket rows are declared in config.silent.json under socket_monitors. GET /api/home/v1/state publishes their room, watts, relay observations and observation metadata in socketMeters. These rows add no relay command route. Existing lighting controls still own lighting outlets.
+
+GET /api/home/v1/sockets/history uses the configured Influx database for the previous 24 hours and 30 days through the most recent full hour. It aggregates hourly peaks for the 24-hour chart and omits the line for steady readings. Missing buckets remain gaps. Energy uses increments from cumulative counters. Zigbee reports kWh and Shelly Gen 1 reports watt-minutes. Skip resets, implausible increments and gaps longer than three hours. Mark incomplete sums as partial and return no estimate when less than a quarter of the period is covered.
+
+The history route needs a token scoped to read the mqtt bucket. Save it as influx-read-token beside the runtime config.json on Silent with owner-only permissions. An Influx administrator can provision it with user/provision-socket-history.py by passing the administrative credential in INFLUXDB_TOKEN. The script creates an independent reader and writes only the reader to the service config. Keep credentials outside Git. Live watt readings are independent of history access.
+
+Run sh user/update-lighting.sh --refresh to update the inventory and runtime without changing current lighting or heating permissions.

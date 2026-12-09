@@ -12,6 +12,7 @@ import paho.mqtt.client as mqtt
 from heating_control import HeatingControl
 from hue_read import HueReader
 from lighting import Lighting
+from socket_history import SocketHistory
 from state import HomeState, RequestError
 from zigbee_health import ZigbeeHealth
 
@@ -93,6 +94,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(200, {"brokerConnected": state.broker_connected()})
             elif method == "GET" and path == PREFIX + "/state":
                 self.json_response(200, state.snapshot(principal))
+            elif method == "GET" and path == PREFIX + "/sockets/history":
+                self.json_response(200, self.server.socket_history.snapshot())
             elif method == "GET" and path == PREFIX + "/events":
                 self.events(principal)
             elif method == "GET" and path.startswith(PREFIX + "/commands/"):
@@ -172,7 +175,9 @@ def main():
         try:
             data = json.loads(message.payload)
         except (ValueError, UnicodeError):
-            return
+            if state.scalar_routes.get(message.topic) != "relay_status":
+                return
+            data = message.payload.decode("ascii", errors="ignore")
         if zigbee and message.topic == zigbee.response_topic:
             zigbee.observe(data, message.retain)
         else:
@@ -191,6 +196,8 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", config["listen_port"]), Handler) as server:
         server.state = state
         server.heating = HeatingControl(state)
+        server.socket_history = SocketHistory(state.socket_monitors, config.get("socket_history"),
+                                              args.config.with_name("influx-read-token"))
         server.origin = os.environ.get("HOME_API_ORIGIN")
         server.write_token = os.environ.get("HOME_API_WRITE_TOKEN")
         client.connect_async(config["broker"], config["port"])

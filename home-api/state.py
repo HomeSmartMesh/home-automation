@@ -79,6 +79,22 @@ class HomeState:
         for outlet in self.outlets:
             if outlet.get("metered"):
                 self.routes[outlet["topic"]].append((f"power:{outlet['id']}", "power"))
+        self.socket_monitors = config.get("socket_monitors", [])
+        self.scalar_routes = {}
+        for meter in self.socket_monitors:
+            entity = meter["id"]
+            if "topic" in meter:
+                topic = meter["topic"]
+                readings = self.routes.setdefault(topic, [])
+                for field in (("on" if entity == self.light["id"] else entity, "state"), (f"power:{entity}", "power")):
+                    if field not in readings:
+                        readings.append(field)
+            elif "relay_topic" in meter:
+                relay = meter["relay_topic"]
+                for topic, field, key in ((relay, f"relay:{entity}", "relay_status"),
+                                          (relay + "/power", f"power:{entity}", "power")):
+                    self.scalar_routes[topic] = key
+                    self.routes[topic] = [(field, key)]
         for room in self.heating_rooms:
             self.routes.setdefault(room["topic"], []).extend([
                 (self.room_field(room, "targetC"), self.setpoint_property(room)),
@@ -131,6 +147,8 @@ class HomeState:
 
     def observe(self, topic, message, retained):
         routes = self.routes.get(topic)
+        if topic in self.scalar_routes:
+            message = {self.scalar_routes[topic]: message}
         if routes is None or not isinstance(message, dict):
             return
         with self.changed, self.db:
@@ -143,7 +161,9 @@ class HomeState:
                     value = value == "ON"
                 elif key == "system_mode" and isinstance(value, str) and value:
                     pass
-                elif key in ("state", "system_mode") or not number(value):
+                elif key == "relay_status" and value in ("on", "off", "overpower"):
+                    pass
+                elif key in ("state", "system_mode", "relay_status") or not number(value):
                     continue
                 else:
                     value = float(value)
@@ -270,6 +290,13 @@ class HomeState:
                        **({"powerW": self.reading(f"power:{item['id']}", item["fresh_seconds"])}
                           if item.get("metered") else {})} for item in self.outlets],
                 ],
+                "socketMeters": [{
+                    "id": meter["id"], "name": meter["name"], "room": meter["room"],
+                    "powerW": self.reading(f"power:{meter['id']}", 900),
+                    "on": self.reading("on" if meter["id"] == self.light["id"] else meter["id"], 900),
+                    "relayStatus": self.reading(f"relay:{meter['id']}", 900),
+                    "configured": "topic" in meter or "relay_topic" in meter,
+                } for meter in self.socket_monitors],
                 "hue": self.hue,
                 "heatingRooms": heating_rooms,
                 "heatingAway": {"targetC": self.config.get("heating_away_c"), "writable": heating_enabled},
