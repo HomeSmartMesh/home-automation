@@ -116,6 +116,10 @@ class HomeState:
         fresh = self.connected and field in self.live and 0 <= age < ttl
         return {"value": value, "observedAt": observed, "fresh": fresh}
 
+    def broker_connected(self):
+        with self.changed:
+            return self.connected
+
     def snapshot(self, principal=None):
         with self.changed, self.db:
             self.expire()

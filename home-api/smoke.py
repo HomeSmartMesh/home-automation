@@ -99,6 +99,7 @@ def main(directory):
         else:
             raise AssertionError("Cross-origin request should have been rejected")
 
+        assert read("/health") == {"brokerConnected": True}
         assert read("/state")["brokerConnected"]
         if token:
             try:

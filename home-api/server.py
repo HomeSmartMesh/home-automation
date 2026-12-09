@@ -79,13 +79,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/healthz" and method == "GET":
                 self.json_response(200, {
-                    "brokerConnected": self.server.state.snapshot()["brokerConnected"]
+                    "brokerConnected": self.server.state.broker_connected()
                 })
                 return
             self.check_origin()
             principal = LAN_PRINCIPAL
             state = self.server.state
-            if method == "GET" and path == PREFIX + "/state":
+            if method == "GET" and path == PREFIX + "/health":
+                self.json_response(200, {"brokerConnected": state.broker_connected()})
+            elif method == "GET" and path == PREFIX + "/state":
                 self.json_response(200, state.snapshot(principal))
             elif method == "GET" and path == PREFIX + "/events":
                 self.events(principal)

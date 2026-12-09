@@ -32,7 +32,7 @@ If a future rollout sets `HOME_API_WRITE_TOKEN`, command requests must carry `Au
 ## Commissioning and rollback
 
 1. Install the service with writes disabled and verify `GET /healthz` locally. Compare `GET /api/home/v1/state` via LAN HTTPS with the current web view. Once the service sees live observations, confirm the light and heater mappings and ambient values. A retained packet alone does not establish freshness.
-2. Verify two `GET /api/home/v1/events` streams. Each starts with a complete snapshot and receives independently updated snapshots. Check browser HTTPS and phone DNS and certificate trust.
+2. Verify `GET /api/home/v1/health` through HTTPS ingress. HTTP 200 confirms API reachability, and `brokerConnected` reports broker status separately. Verify two `GET /api/home/v1/events` streams. Each starts with a complete snapshot and receives independently updated snapshots. Check browser HTTPS and phone DNS and certificate trust.
 3. Before enabling writes, start the migrated web app with `HOME_AUTOMATION_SHARED=1`. Its legacy handlers now reject writes for these two controls. Verify that other controls still use their existing paths.
 4. Verify the thermostat's window behavior before the first setpoint test. The live SPZB0001 definition exposes `occupied_heating_setpoint` at 5–30 °C and 0.5 °C increments. This installation keeps the existing web UI's 5–27 °C limits and whole-degree increments. It sets only the occupied target and leaves `heat_cut.service` in charge of window behavior.
 5. Once commissioning confirms the targets, set `allow_writes` to true and restart the API. Test one command at a time. Stop Astro briefly and verify direct API access through the proxy. Reopening either client starts from a complete snapshot.
