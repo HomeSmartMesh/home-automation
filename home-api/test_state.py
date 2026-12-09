@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
+from hue_read import parse_lights
 from state import HomeState, RequestError
 
 
@@ -63,8 +64,31 @@ class SharedStateTest(unittest.TestCase):
         recovered = self.start()
         self.assertEqual(recovered.command("user", command["requestId"])["status"], "unresolved")
         self.assertEqual(recovered.snapshot()["light"]["on"],
-                         {"value": False, "observedAt": 100, "fresh": False})
+                         {"value": False, "observedAt": 100, "timestampSource": "server", "fresh": False})
         self.assertEqual(len(self.published), 1)
+
+    def test_device_timestamp_survives_retained_replay(self):
+        heating = self.config["heating"]
+        report = {"occupied_heating_setpoint": 20, "local_temperature": 18,
+                  "system_mode": "auto", "last_seen": "1970-01-01T00:01:35Z"}
+        self.state.observe(heating["topic"], report, True)
+        snapshot = self.state.snapshot()["heating"]
+        self.assertEqual(snapshot["targetC"],
+                         {"value": 20, "observedAt": 95, "timestampSource": "device", "fresh": False})
+        self.assertEqual(snapshot["thermostatC"]["value"], 18)
+        self.assertEqual(snapshot["mode"]["value"], "auto")
+        self.now += 3
+        self.state.observe(heating["topic"], report, True)
+        self.assertEqual(self.state.snapshot()["heating"]["targetC"], snapshot["targetC"])
+
+    def test_hue_bridge_failure_keeps_previous_aged_values(self):
+        lights = parse_lights({"1": {"name": "Hall", "state": {"on": True, "reachable": True}}}, 98)
+        self.state.update_hue(lights)
+        self.state.update_hue(None)
+        hue = self.state.snapshot()["hue"]
+        self.assertFalse(hue["reachable"])
+        self.assertEqual(hue["lights"][0]["on"],
+                         {"value": True, "observedAt": 98, "timestampSource": "bridge", "fresh": False})
 
     def test_expired_request_stays_timed_out_after_late_report(self):
         self.live()

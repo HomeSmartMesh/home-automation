@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import paho.mqtt.client as mqtt
 
+from hue_read import HueReader
 from state import HomeState, RequestError
 
 
@@ -158,6 +159,10 @@ def main():
             return
         state.observe(message.topic, data, message.retain)
 
+    hue_bridge = os.environ.get("HOME_API_HUE_BRIDGE")
+    hue_pairing = os.environ.get("HOME_API_HUE_PAIRING_FILE")
+    hue = HueReader(hue_bridge, hue_pairing, state.update_hue) if hue_bridge and hue_pairing else None
+
     client.on_connect = on_connect
     client.on_subscribe = on_subscribe
     client.on_disconnect = on_disconnect
@@ -168,11 +173,15 @@ def main():
         server.write_token = os.environ.get("HOME_API_WRITE_TOKEN")
         client.connect_async(config["broker"], config["port"])
         client.loop_start()
+        if hue:
+            hue.start()
         try:
             server.serve_forever()
         finally:
             client.disconnect()
             client.loop_stop()
+            if hue:
+                hue.stop()
 
 
 if __name__ == "__main__":

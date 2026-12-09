@@ -1,0 +1,16 @@
+[Unit]
+Description=Silent LAN HTTPS ingress for the Home Automation API
+Wants=home-automation-api.service
+After=home-automation-api.service
+
+[Service]
+Type=simple
+UMask=0077
+Environment=XDG_DATA_HOME=%h/.local/share/home-console-ingress
+Environment=XDG_CONFIG_HOME=%h/.config/home-console-ingress
+ExecStart=%h/.local/share/home-automation-api/runtime/caddy run --config %h/.config/home-automation-api/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

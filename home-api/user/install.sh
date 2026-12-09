@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -ne 2 ]; then
+    printf '%s\n' 'Usage: sh user/install.sh /path/to/verified/caddy /path/to/wheels' >&2
+    exit 2
+fi
+
+source_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+runtime="$HOME/.local/share/home-automation-api/runtime"
+config="$HOME/.config/home-automation-api"
+units="$HOME/.config/systemd/user"
+install -d -m 700 "$runtime" "$config"
+install -d "$units"
+python3 -m venv "$runtime/.venv"
+"$runtime/.venv/bin/python" -m pip install --no-index --find-links "$2" -r "$source_dir/requirements.txt"
+install -m 644 "$source_dir/server.py" "$source_dir/state.py" "$source_dir/hue_read.py" "$runtime/"
+install -m 755 "$1" "$runtime/caddy"
+if [ ! -e "$config/config.json" ]; then
+    install -m 600 "$source_dir/config.silent.json" "$config/config.json"
+fi
+if [ ! -e "$config/environment" ]; then
+    install -m 600 "$source_dir/user/silent.env.example" "$config/environment"
+fi
+if [ ! -e "$config/Caddyfile" ]; then
+    install -m 600 "$source_dir/user/silent.Caddyfile" "$config/Caddyfile"
+fi
+install -m 644 "$source_dir/user/home-automation-api.service" \
+    "$source_dir/user/home-console-https.service" "$units/"
+
+systemctl --user daemon-reload
+systemctl --user enable home-automation-api.service home-console-https.service
+systemctl --user restart home-automation-api.service home-console-https.service

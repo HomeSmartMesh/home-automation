@@ -3,6 +3,7 @@ import math
 import sqlite3
 import threading
 import time
+from datetime import datetime
 from uuid import UUID
 
 
@@ -14,6 +15,17 @@ class RequestError(Exception):
 
 def number(value):
     return type(value) in (float, int) and -1e6 <= value <= 1e6
+
+
+def device_report_time(value, now):
+    if not isinstance(value, str):
+        return None
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        seconds = stamp.timestamp() if stamp.tzinfo is not None else -1
+        return seconds if 0 < seconds <= now else None
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 class HomeState:
@@ -30,7 +42,8 @@ class HomeState:
         self.db.executescript("""
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS observations (
-                field TEXT PRIMARY KEY, value TEXT NOT NULL, observed REAL NOT NULL
+                field TEXT PRIMARY KEY, value TEXT NOT NULL, observed REAL NOT NULL,
+                source TEXT NOT NULL DEFAULT 'server'
             );
             CREATE TABLE IF NOT EXISTS commands (
                 principal TEXT NOT NULL, id TEXT NOT NULL, entity TEXT NOT NULL,
@@ -38,19 +51,29 @@ class HomeState:
                 PRIMARY KEY (principal, id)
             );
         """)
+        if "source" not in {record["name"] for record in self.db.execute("PRAGMA table_info(observations)")}:
+            with self.db:
+                self.db.execute("ALTER TABLE observations ADD COLUMN source TEXT NOT NULL DEFAULT 'server'")
+        self.hue = {"configured": False, "reachable": False, "lights": []}
         # A previous process may have published before it stopped.
         with self.db:
             self.db.execute("UPDATE commands SET status='unresolved' WHERE status='pending'")
         self.observations = {
-            row["field"]: (json.loads(row["value"]), row["observed"])
+            row["field"]: (json.loads(row["value"]), row["observed"], row["source"])
             for row in self.db.execute("SELECT * FROM observations")
         }
         self.light = config["light"]
         self.heating = config["heating"]
+        self.outlets = config.get("outlets", [])
         self.routes = {
-            self.light["topic"]: ("on", "state"),
-            self.heating["topic"]: ("targetC", self.heating["setpoint_property"]),
-            self.heating["ambient_topic"]: ("temperatureC", "temperature"),
+            self.light["topic"]: [("on", "state")],
+            self.heating["topic"]: [
+                ("targetC", self.heating["setpoint_property"]),
+                ("thermostatC", "local_temperature"),
+                ("mode", "system_mode"),
+            ],
+            self.heating["ambient_topic"]: [("temperatureC", "temperature")],
+            **{item["topic"]: [(item["id"], "state")] for item in self.outlets},
         }
 
     def notify(self):
@@ -65,43 +88,71 @@ class HomeState:
                 self.notify()
 
     def observe(self, topic, message, retained):
-        route = self.routes.get(topic)
-        if route is None or not isinstance(message, dict):
+        routes = self.routes.get(topic)
+        if routes is None or not isinstance(message, dict):
             return
-        field, key = route
-        value = message.get(key)
-        if field == "on":
-            if value not in ("ON", "OFF"):
-                return
-            value = value == "ON"
-        elif not number(value):
-            return
-        else:
-            value = float(value)
-        with self.changed:
+        with self.changed, self.db:
             if not self.connected:
                 return
-            # Retained packets cannot establish a trusted observation time.
-            if retained:
-                if field in self.observations:
-                    return
-                observed = None
-            else:
-                observed = self.clock()
-                self.live.add(field)
-            with self.db:
-                if observed is not None:
-                    self.db.execute("REPLACE INTO observations VALUES (?, ?, ?)",
-                                    (field, json.dumps(value), observed))
-                    self.expire()
-                    entity = self.light if field == "on" else self.heating
-                    if field != "temperatureC":
-                        self.db.execute(
-                            """UPDATE commands SET status='confirmed'
-                               WHERE entity=? AND value=? AND status='pending'""",
-                            (entity["id"], json.dumps(value)))
-            self.observations[field] = (value, observed)
-            self.notify()
+            changed = False
+            for field, key in routes:
+                value = message.get(key)
+                if key == "state" and value in ("ON", "OFF"):
+                    value = value == "ON"
+                elif key == "system_mode" and isinstance(value, str) and value:
+                    pass
+                elif key in ("state", "system_mode") or not number(value):
+                    continue
+                else:
+                    value = float(value)
+                changed |= self.observe_field(field, value, message.get("last_seen"), retained)
+            if changed:
+                self.notify()
+
+    def observe_field(self, field, value, last_seen, retained):
+        received = self.clock()
+        stamp = device_report_time(last_seen, received)
+        source = "device" if stamp is not None else "server"
+        observed = stamp if stamp is not None else (None if retained else received)
+        previous = self.observations.get(field)
+        if field in self.live and retained:
+            return False
+        if previous is not None:
+            old_value, old_time, old_source = previous
+            if old_time is not None and (observed is None or observed < old_time):
+                return False
+            if retained and observed == old_time and old_value == value and old_source == source:
+                return False
+        if not retained:
+            self.live.add(field)
+        if observed is not None:
+            self.db.execute(
+                "REPLACE INTO observations (field,value,observed,source) VALUES (?, ?, ?, ?)",
+                (field, json.dumps(value), observed, source),
+            )
+        self.observations[field] = (value, observed, source if observed is not None else "unknown")
+        if not retained and field in ("on", "targetC"):
+            self.expire()
+            entity = self.light if field == "on" else self.heating
+            self.db.execute(
+                """UPDATE commands SET status='confirmed'
+                   WHERE entity=? AND value=? AND status='pending' AND deadline-?<=?""",
+                (entity["id"], json.dumps(value), self.config["command_timeout_seconds"], observed),
+            )
+        return True
+
+    def update_hue(self, lights):
+        with self.changed:
+            updated = {
+                "configured": True,
+                "reachable": lights is not None,
+                "lights": lights if lights is not None else [
+                    {**item, "on": {**item["on"], "fresh": False}} for item in self.hue["lights"]
+                ],
+            }
+            if updated != self.hue:
+                self.hue = updated
+                self.notify()
 
     def expire(self):
         expired = self.db.execute(
@@ -111,10 +162,10 @@ class HomeState:
             self.notify()
 
     def reading(self, field, ttl):
-        value, observed = self.observations.get(field, (None, None))
+        value, observed, source = self.observations.get(field, (None, None, "unknown"))
         age = self.clock() - observed if observed is not None else -1
         fresh = self.connected and field in self.live and 0 <= age < ttl
-        return {"value": value, "observedAt": observed, "fresh": fresh}
+        return {"value": value, "observedAt": observed, "timestampSource": source, "fresh": fresh}
 
     def broker_connected(self):
         with self.changed:
@@ -143,8 +194,16 @@ class HomeState:
                     "id": self.light["id"], "on": light, "command": latest.get(self.light["id"]),
                     "writable": writes and light["fresh"] and self.light["id"] not in active
                 },
+                "outlets": [
+                    {"id": self.light["id"], "name": self.light.get("name", "Poster Light"), "on": light},
+                    *[{"id": item["id"], "name": item["name"],
+                       "on": self.reading(item["id"], item["fresh_seconds"])} for item in self.outlets],
+                ],
+                "hue": self.hue,
                 "heating": {
                     "id": self.heating["id"], "targetC": target, "temperatureC": temperature,
+                    "thermostatC": self.reading("thermostatC", self.heating["fresh_seconds"]),
+                    "mode": self.reading("mode", self.heating["fresh_seconds"]),
                     "command": latest.get(self.heating["id"]),
                     "minC": self.heating["min_c"], "maxC": self.heating["max_c"],
                     "stepC": self.heating["step_c"],

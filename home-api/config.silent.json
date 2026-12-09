@@ -8,7 +8,8 @@
   "light": {
     "id": "poster",
     "topic": "lzig/poster socket",
-    "fresh_seconds": 900
+    "fresh_seconds": 900,
+    "name": "Poster Light"
   },
   "heating": {
     "id": "livingroom",
@@ -19,5 +20,19 @@
     "max_c": 27,
     "step_c": 1,
     "fresh_seconds": 3600
-  }
+  },
+  "outlets": [
+    {
+      "id": "sonos-front",
+      "name": "Sonos Front",
+      "topic": "lzig/sonos front socket",
+      "fresh_seconds": 900
+    },
+    {
+      "id": "sonos-rear",
+      "name": "Sonos Rear",
+      "topic": "lzig/sonos rear socket",
+      "fresh_seconds": 900
+    }
+  ]
 }

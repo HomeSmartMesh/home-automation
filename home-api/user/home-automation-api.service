@@ -1,0 +1,14 @@
+[Unit]
+Description=Silent Home Automation read-only API
+
+[Service]
+Type=simple
+UMask=0077
+StateDirectory=home-automation-api
+EnvironmentFile=%h/.config/home-automation-api/environment
+ExecStart=%h/.local/share/home-automation-api/runtime/.venv/bin/python %h/.local/share/home-automation-api/runtime/server.py --config %h/.config/home-automation-api/config.json --database %S/home-automation-api/state.db
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
