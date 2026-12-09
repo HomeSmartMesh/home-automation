@@ -1,4 +1,5 @@
 import argparse
+import hmac
 import json
 import os
 import socket
@@ -12,6 +13,7 @@ from state import HomeState, RequestError
 
 
 PREFIX = "/api/home/v1"
+LAN_PRINCIPAL = "home-lan"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -26,20 +28,26 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
+        if status == 401:
+            self.send_header("WWW-Authenticate", "Bearer")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
 
-    def principal(self):
-        identity = self.headers.get("X-Home-User")
-        if not identity:
-            raise RequestError(401, "Authentication required")
+    def check_origin(self):
         origin = self.headers.get("Origin")
         if origin is not None and origin != self.server.origin:
             raise RequestError(403, "Unexpected origin")
         if self.headers.get("Sec-Fetch-Site") == "cross-site":
             raise RequestError(403, "Cross-site request")
-        return identity
+
+    def authorize_write(self):
+        token = self.server.write_token
+        if not token:
+            return
+        scheme, _, supplied = self.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(supplied.encode(), token.encode()):
+            raise RequestError(401, "A control token is required")
 
     def events(self, principal):
         self.close_connection = True
@@ -74,7 +82,8 @@ class Handler(BaseHTTPRequestHandler):
                     "brokerConnected": self.server.state.snapshot()["brokerConnected"]
                 })
                 return
-            principal = self.principal()
+            self.check_origin()
+            principal = LAN_PRINCIPAL
             state = self.server.state
             if method == "GET" and path == PREFIX + "/state":
                 self.json_response(200, state.snapshot(principal))
@@ -83,6 +92,7 @@ class Handler(BaseHTTPRequestHandler):
             elif method == "GET" and path.startswith(PREFIX + "/commands/"):
                 self.json_response(200, state.command(principal, path.rsplit("/", 1)[-1]))
             elif method == "POST" and path == PREFIX + "/commands":
+                self.authorize_write()
                 if self.headers.get_content_type() != "application/json":
                     raise RequestError(415, "Expected application/json")
                 try:
@@ -153,6 +163,7 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", config["listen_port"]), Handler) as server:
         server.state = state
         server.origin = os.environ.get("HOME_API_ORIGIN")
+        server.write_token = os.environ.get("HOME_API_WRITE_TOKEN")
         client.connect_async(config["broker"], config["port"])
         client.loop_start()
         try:

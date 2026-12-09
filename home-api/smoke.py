@@ -51,10 +51,12 @@ def main(directory):
     root_url = f"http://127.0.0.1:{web_port}/api/home/v1"
     origin = f"http://127.0.0.1:{web_port}"
 
-    def request(path, body=None, identity="smoke", requested_origin=origin):
+    token = os.environ.get("HOME_API_WRITE_TOKEN")
+
+    def request(path, body=None, requested_origin=origin, authorize=True):
         headers = {"Content-Type": "application/json", "Origin": requested_origin}
-        if identity:
-            headers["X-Home-User"] = identity
+        if token and body is not None and authorize:
+            headers["Authorization"] = "Bearer " + token
         data = json.dumps(body).encode() if body is not None else None
         return urllib.request.urlopen(urllib.request.Request(root_url + path, data=data, headers=headers),
                                       timeout=5)
@@ -90,14 +92,23 @@ def main(directory):
             env={**os.environ, "HOME_API_ORIGIN": origin})
         wait_for(lambda: read("/state")["brokerConnected"])
 
-        for options, status in (({"identity": None}, 401),
-                                ({"requested_origin": "https://other.invalid"}, 403)):
+        try:
+            request("/state", requested_origin="https://other.invalid")
+        except urllib.error.HTTPError as error:
+            assert error.code == 403, error.code
+        else:
+            raise AssertionError("Cross-origin request should have been rejected")
+
+        assert read("/state")["brokerConnected"]
+        if token:
             try:
-                request("/state", **options)
+                request("/commands", {"requestId": str(uuid4()), "entityId": "poster", "value": True},
+                        authorize=False)
             except urllib.error.HTTPError as error:
-                assert error.code == status, error.code
+                assert error.code == 401, error.code
+                assert error.headers["WWW-Authenticate"] == "Bearer"
             else:
-                raise AssertionError("Request should have been rejected")
+                raise AssertionError("Token-gated write should have been rejected")
 
         device.connect("127.0.0.1", broker_port)
         device.loop_start()

@@ -20,15 +20,18 @@ For systemd, install `server.py`, `state.py` and the virtual environment under `
 | Setting | Owner and meaning |
 | --- | --- |
 | `config.silent.json` | Git-tracked device topics, broker, port, freshness and supported heating increments. Writes default to off. |
-| `HOME_API_ORIGIN` | Exact public HTTPS origin, with no trailing slash. Required for browser requests carrying an Origin header. |
+| `HOME_API_ORIGIN` | Exact LAN HTTPS origin, with no trailing slash. Required for browser requests carrying an Origin header. |
+| `HOME_API_WRITE_TOKEN` | Optional opaque bearer token for commands. Omit for LAN-open access. Keep it outside Git. |
 | `HOME_API_MQTT_USERNAME`, `HOME_API_MQTT_PASSWORD` | Optional broker credentials in the protected environment file. |
-| `nginx-home.conf.example` | Reverse proxy example for API port 8077 and Astro port 4000. Provision DNS, a trusted TLS certificate and the password file separately. |
+| `nginx-home.conf.example` | Reverse proxy example for API port 8077 and Astro port 4000. Provision a trusted TLS certificate for the LAN IP separately. |
 
-Point both clients to the ingress origin. The proxy uses HTTPS Basic authentication and overwrites `X-Home-User` with the authenticated identity. Android supplies the same credentials through its HTTP client. The API trusts this header on its loopback listener. Treat the host's local users as trusted. Keep the loopback socket off network interfaces. The ingress needs no CORS settings.
+Point both clients to the ingress origin. The sample proxy binds to Silent’s LAN IP and accepts only its local subnet. The API stays on loopback and uses one shared LAN caller for command history and deduplication. No login is needed. The ingress needs no CORS settings.
+
+If a future rollout sets `HOME_API_WRITE_TOKEN`, command requests must carry `Authorization: Bearer <token>`. Reads and events remain open. The API supports this gate without a database migration. The web and Android controls need a way to enter or provision a token before enabling it for those clients.
 
 ## Commissioning and rollback
 
-1. Install the service with writes disabled and verify `GET /healthz` locally. Compare `GET /api/home/v1/state` via authenticated HTTPS with the current web view. Once the service sees live observations, confirm the light and heater mappings and ambient values. A retained packet alone does not establish freshness.
+1. Install the service with writes disabled and verify `GET /healthz` locally. Compare `GET /api/home/v1/state` via LAN HTTPS with the current web view. Once the service sees live observations, confirm the light and heater mappings and ambient values. A retained packet alone does not establish freshness.
 2. Verify two `GET /api/home/v1/events` streams. Each starts with a complete snapshot and receives independently updated snapshots. Check browser HTTPS and phone DNS and certificate trust.
 3. Before enabling writes, start the migrated web app with `HOME_AUTOMATION_SHARED=1`. Its legacy handlers now reject writes for these two controls. Verify that other controls still use their existing paths.
 4. Verify the thermostat's window behavior before the first setpoint test. The live SPZB0001 definition exposes `occupied_heating_setpoint` at 5–30 °C and 0.5 °C increments. This installation keeps the existing web UI's 5–27 °C limits and whole-degree increments. It sets only the occupied target and leaves `heat_cut.service` in charge of window behavior.
