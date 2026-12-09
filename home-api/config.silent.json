@@ -19,7 +19,8 @@
     "min_c": 5,
     "max_c": 27,
     "step_c": 1,
-    "fresh_seconds": 3600
+    "fresh_seconds": 3600,
+    "name": "Living room"
   },
   "outlets": [
     {
@@ -33,6 +34,32 @@
       "name": "Sonos Rear",
       "topic": "lzig/sonos rear socket",
       "fresh_seconds": 900
+    }
+  ],
+  "heating_rooms": [
+    {
+      "id": "bedroom",
+      "name": "Bedroom",
+      "topic": "lzig/bedroom heat",
+      "ambient_topic": "lzig/bedroom weather"
+    },
+    {
+      "id": "kitchen",
+      "name": "Kitchen",
+      "topic": "lzig/kitchen heat",
+      "ambient_topic": "lzig/kitchen weather"
+    },
+    {
+      "id": "bathroom",
+      "name": "Bathroom",
+      "topic": "lzig/bathroom heat",
+      "ambient_topic": "thread_tags/thingy02/env"
+    },
+    {
+      "id": "office",
+      "name": "Office",
+      "topic": "lzig/office heat",
+      "ambient_topic": "lzig/office weather"
     }
   ]
 }

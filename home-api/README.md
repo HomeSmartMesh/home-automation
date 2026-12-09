@@ -1,6 +1,6 @@
 # Shared Home Automation API
 
-Versioned HTTP and SSE service for living-room heating, Poster Light, the two Sonos power outlets, and read-only Hue Bridge observations. The [Home Console specification](https://github.com/HomeSmartMesh/home-console/tree/main/specification) owns the cross-repo contract. This directory owns the executable API, the Silent mappings and the deployment examples.
+Versioned HTTP and SSE service for heating rooms, Poster Light, the two Sonos power outlets, and read-only Hue Bridge observations. The [Home Console specification](https://github.com/HomeSmartMesh/home-console/tree/main/specification) owns the cross-repo contract. This directory owns the executable API, the Silent mappings and the deployment examples.
 
 ## Reproduce
 
@@ -36,6 +36,8 @@ Silent runs `home-automation-api.service` and `home-console-https.service` as sy
 Verify the Caddy Linux binary against the [official release checksums](https://github.com/caddyserver/caddy/releases/tag/v2.11.9). Download the pinned Paho wheel from `requirements.txt`, then run `sh user/install.sh /path/to/verified/caddy /path/to/wheels` with the Silent user's systemd manager available. Existing live configuration and CA storage are preserved on reruns. The API defaults to read-only. Plan IP changes with the router's DHCP reservation.
 
 For Android, copy only the public root from `~/.local/share/home-console-ingress/caddy/pki/authorities/local/root.crt` and package it with the app for the scoped Silent host. Keep Caddy's CA data directory protected and persistent. The [Home Console build instructions](https://github.com/HomeSmartMesh/home-console/tree/main/android) describe generating those resources.
+
+The five configured room reports are returned in `heatingRooms`. The legacy `heating` object still addresses the living room for existing clients. Additional rooms are read-only. Add new room mappings through `heating_rooms` in the deployment config.
 
 The Hue reader uses the existing paired bridge credential from the path in `HOME_API_HUE_PAIRING_FILE` and bridge IP in `HOME_API_HUE_BRIDGE`. It reads only and leaves Hue commands with the existing worker. Device metadata uses a valid gateway `last_seen` timestamp when available, otherwise a live reception time or unknown time on a retained-only reading. Hue shows bridge check time rather than a device timestamp.
 

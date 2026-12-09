@@ -64,16 +64,33 @@ class HomeState:
         }
         self.light = config["light"]
         self.heating = config["heating"]
+        self.heating_rooms = [self.heating, *config.get("heating_rooms", [])]
         self.outlets = config.get("outlets", [])
         self.routes = {
             self.light["topic"]: [("on", "state")],
-            self.heating["topic"]: [
-                ("targetC", self.heating["setpoint_property"]),
-                ("thermostatC", "local_temperature"),
-                ("mode", "system_mode"),
-            ],
-            self.heating["ambient_topic"]: [("temperatureC", "temperature")],
             **{item["topic"]: [(item["id"], "state")] for item in self.outlets},
+        }
+        for room in self.heating_rooms:
+            self.routes.setdefault(room["topic"], []).extend([
+                (self.room_field(room, "targetC"), room.get("setpoint_property", self.heating["setpoint_property"])),
+                (self.room_field(room, "thermostatC"), "local_temperature"),
+                (self.room_field(room, "mode"), "system_mode"),
+            ])
+            self.routes.setdefault(room["ambient_topic"], []).append(
+                (self.room_field(room, "temperatureC"), "temperature"),
+            )
+
+    def room_field(self, room, field):
+        # Keep the existing primary-zone database keys and command tracking.
+        return field if room is self.heating else f"heating:{room['id']}:{field}"
+
+    def room_snapshot(self, room):
+        ttl = room.get("fresh_seconds", self.heating["fresh_seconds"])
+        return {
+            "id": room["id"],
+            "name": room.get("name", "Living room"),
+            **{field: self.reading(self.room_field(room, field), ttl)
+               for field in ("temperatureC", "targetC", "thermostatC", "mode")},
         }
 
     def notify(self):
@@ -175,8 +192,8 @@ class HomeState:
         with self.changed, self.db:
             self.expire()
             light = self.reading("on", self.light["fresh_seconds"])
-            target = self.reading("targetC", self.heating["fresh_seconds"])
-            temperature = self.reading("temperatureC", self.heating["fresh_seconds"])
+            heating_rooms = [self.room_snapshot(room) for room in self.heating_rooms]
+            primary = heating_rooms[0]
             active = {row["entity"] for row in self.db.execute(
                 "SELECT entity FROM commands WHERE status='pending'")}
             latest = {}
@@ -200,14 +217,13 @@ class HomeState:
                        "on": self.reading(item["id"], item["fresh_seconds"])} for item in self.outlets],
                 ],
                 "hue": self.hue,
+                "heatingRooms": heating_rooms,
                 "heating": {
-                    "id": self.heating["id"], "targetC": target, "temperatureC": temperature,
-                    "thermostatC": self.reading("thermostatC", self.heating["fresh_seconds"]),
-                    "mode": self.reading("mode", self.heating["fresh_seconds"]),
+                    **primary,
                     "command": latest.get(self.heating["id"]),
                     "minC": self.heating["min_c"], "maxC": self.heating["max_c"],
                     "stepC": self.heating["step_c"],
-                    "writable": (writes and target["fresh"] and temperature["fresh"]
+                    "writable": (writes and primary["targetC"]["fresh"] and primary["temperatureC"]["fresh"]
                                  and self.heating["id"] not in active)
                 }
             }

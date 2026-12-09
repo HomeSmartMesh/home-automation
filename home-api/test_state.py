@@ -90,6 +90,21 @@ class SharedStateTest(unittest.TestCase):
         self.assertEqual(hue["lights"][0]["on"],
                          {"value": True, "observedAt": 98, "timestampSource": "bridge", "fresh": False})
 
+    def test_additional_rooms_keep_their_own_readings(self):
+        self.live()
+        bedroom = self.config["heating_rooms"][0]
+        self.state.observe(bedroom["topic"], {"occupied_heating_setpoint": 18,
+                                             "local_temperature": 17, "system_mode": "auto"}, False)
+        self.state.observe(bedroom["ambient_topic"], {"temperature": 16.5}, False)
+        state = self.state.snapshot()
+        rooms = {room["id"]: room for room in state["heatingRooms"]}
+        self.assertEqual(len(rooms), 5)
+        self.assertEqual(rooms["bedroom"]["temperatureC"]["value"], 16.5)
+        self.assertEqual(rooms["bedroom"]["targetC"]["value"], 18)
+        self.assertEqual(rooms["bedroom"]["thermostatC"]["value"], 17)
+        self.assertEqual(rooms["livingroom"]["targetC"], state["heating"]["targetC"])
+        self.assertIsNone(rooms["bathroom"]["temperatureC"]["value"])
+
     def test_expired_request_stays_timed_out_after_late_report(self):
         self.live()
         command = {"requestId": str(uuid4()), "entityId": "poster", "value": True}
