@@ -1,6 +1,6 @@
 # Shared Home Automation API
 
-Versioned HTTP and SSE service for heating rooms, Poster Light, the two Sonos power outlets, and read-only Hue Bridge observations. The [Home Console specification](https://github.com/HomeSmartMesh/home-console/tree/main/specification) owns the cross-repo contract. This directory owns the executable API, the Silent mappings and the deployment examples.
+Versioned HTTP and SSE service for heating rooms, house lighting and metered sockets. The [Home Console specification](https://github.com/HomeSmartMesh/home-console/tree/main/specification) owns the cross-repo contract. This directory owns the executable API, the Silent mappings and the deployment examples.
 
 ## Reproduce
 
@@ -15,7 +15,7 @@ python3 -m venv .venv
 .venv/bin/python smoke.py
 ```
 
-For systemd, install `server.py`, `state.py` and the virtual environment under `/opt/home-automation-api`. Install `config.silent.json` as `/etc/home-automation-api/config.json` and the unit as `/etc/systemd/system/home-automation-api.service`. Create the environment file if the broker needs credentials or when configuring ingress. Systemd creates the SQLite directory. Keep a database backup during updates and stop the service before copying the live SQLite database files or use SQLite's backup API.
+For systemd, install `server.py`, `state.py`, `lighting.py`, `hue_read.py` and the virtual environment under `/opt/home-automation-api`. Install `config.silent.json` as `/etc/home-automation-api/config.json` and the unit as `/etc/systemd/system/home-automation-api.service`. Create the environment file if the broker needs credentials or when configuring ingress. Systemd creates the SQLite directory. Keep a database backup during updates and stop the service before copying the live SQLite database files or use SQLite's backup API.
 
 | Setting | Owner and meaning |
 | --- | --- |
@@ -39,7 +39,7 @@ For Android, copy only the public root from `~/.local/share/home-console-ingress
 
 The five configured room reports are returned in `heatingRooms`. The legacy `heating` object still addresses the living room for existing clients. Additional rooms are read-only. Add new room mappings through `heating_rooms` in the deployment config.
 
-The Hue reader uses the existing paired bridge credential from the path in `HOME_API_HUE_PAIRING_FILE` and bridge IP in `HOME_API_HUE_BRIDGE`. It reads only and leaves Hue commands with the existing worker. Device metadata uses a valid gateway `last_seen` timestamp when available, otherwise a live reception time or unknown time on a retained-only reading. Hue shows bridge check time rather than a device timestamp.
+The Hue reader uses the existing paired bridge credential from the path in `HOME_API_HUE_PAIRING_FILE` and bridge IP in `HOME_API_HUE_BRIDGE`. The API talks to the paired bridge directly for app commands. The existing worker continues handling wall switches and their automation. Device metadata uses a valid gateway `last_seen` timestamp when available, otherwise a live reception time or unknown time on a retained-only reading. Hue shows bridge check time rather than a device timestamp.
 
 ## Commissioning and rollback
 
@@ -51,3 +51,13 @@ The Hue reader uses the existing paired bridge credential from the path in `HOME
 6. To roll back, disable API writes and restart the API before reverting the web flag. Save logs and the SQLite database for diagnosis.
 
 POST commands with a UUID request ID, entity ID and typed value. Retries reuse their request ID. The SQLite database retains IDs and outcomes in v1. A previously pending command becomes `unresolved` after restart and is never republished automatically. Fresh matching feedback confirms the observed result. A repeated request for a target already observed as fresh needs no MQTT publish.
+
+## Lighting and sockets
+
+`GET /api/home/v1/state` includes the server-configured `lightingRooms`. Legacy clients can still use `hue.lights` and `outlets`. The latter reports `powerW` for explicitly metered sockets, with the same observation metadata as the switch state.
+
+`POST /api/home/v1/lighting/commands` accepts a JSON object with `scope` (`all`, `room` or `light`), `id` (empty for `all`), `field` (`on` or `brightness`), and `value` (Boolean or integer from 1 to 100). The house-wide command accepts only `on: false`. Room switching includes lighting outlets. Brightness applies only to dimmable Hue lights and turns them on at the requested level. Sonos and PC never participate in a lighting command.
+
+The API serializes lighting commands and returns a status for each targeted light. It uses Hue readback or a live Zigbee report to confirm the new state. An interrupted or unconfirmed request is never retried automatically. Room and house commands can partially succeed when some lights are unavailable. Wall-switch automation can still change lights after an app command.
+
+Fresh installations default to read-only. For the existing Silent user deployment, run `sh user/update-lighting.sh --enable-lighting` to update the runtime and enable the lighting route. Use `--read-only` to deploy the same inventory with controls disabled. The script merges the new inventory into the live config, preserves heating's existing write setting, checks the API after restart and restores the previous files if the check fails. The optional bearer gate applies to both command routes.

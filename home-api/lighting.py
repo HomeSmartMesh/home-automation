@@ -1,0 +1,111 @@
+"""Server-owned inventory and desired-state commands for configured house lights."""
+
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from state import RequestError
+
+
+class Lighting:
+    def __init__(self, state, hue):
+        self.state = state
+        self.hue = hue
+        self.rooms = state.config.get("lighting_rooms", [])
+        self.writes = state.config.get("allow_lighting_writes") is True
+        self.control = threading.Lock()
+        self.outlets = {item["id"]: item for item in (state.light, *state.outlets)}
+
+    def room_snapshot(self, snapshot):
+        hue = {f"hue:{item['id']}": item for item in snapshot["hue"]["lights"]}
+        outlets = {item["id"]: item for item in snapshot["outlets"]}
+        rooms = []
+        for room in self.rooms:
+            lights = []
+            for entry in room["lights"]:
+                entity = entry["id"]
+                dimmable = entity.startswith("hue:")
+                source = hue if dimmable else outlets
+                device = source.get(entity, {})
+                available = (
+                    snapshot["hue"]["reachable"] and device.get("on", {}).get("fresh", False)
+                    if dimmable else snapshot["brokerConnected"] and entity in self.outlets
+                )
+                lights.append({
+                    "id": entity, "name": device.get("name", entry["name"]),
+                    "on": device.get("on"), "brightness": device.get("brightness"),
+                    "dimmable": dimmable and device.get("dimmable", False),
+                    "writable": self.writes and bool(available),
+                })
+            rooms.append({"id": room["id"], "name": room["name"], "lights": lights})
+        return rooms
+
+    def submit(self, body):
+        if not isinstance(body, dict):
+            raise RequestError(400, "Expected a JSON object")
+        scope, entity, field, value = (body.get(key) for key in ("scope", "id", "field", "value"))
+        if scope not in ("all", "room", "light") or not isinstance(entity, str):
+            raise RequestError(400, "Invalid lighting target")
+        if field == "on" and type(value) is bool:
+            if scope == "all" and value:
+                raise RequestError(400, "The house-wide action only switches off lights")
+        elif field != "brightness" or type(value) is not int or not 1 <= value <= 100 or scope == "all":
+            raise RequestError(400, "Invalid lighting value")
+        if not self.writes:
+            raise RequestError(409, "Lighting control is disabled")
+        if not self.control.acquire(blocking=False):
+            raise RequestError(409, "Another lighting command is in progress")
+        try:
+            targets = [
+                light for room in self.state.snapshot()["lightingRooms"]
+                for light in room["lights"]
+                if scope == "all" or (scope == "room" and room["id"] == entity)
+                or (scope == "light" and light["id"] == entity)
+                if field == "on" or light["dimmable"]
+            ]
+            if not targets:
+                raise RequestError(404, "No configured lights match this command")
+            return self.apply(targets, field, value)
+        finally:
+            self.control.release()
+
+    def apply(self, targets, field, value):
+        def send(light):
+            entity = light["id"]
+            if not light["writable"]:
+                return "unavailable"
+            if entity.startswith("hue:"):
+                return "pending" if self.hue and self.hue.set_light(entity[4:], field, value) else "failed"
+            outlet = self.outlets[entity]
+            accepted = self.state.publish(outlet["topic"] + "/set", {"state": "ON" if value else "OFF"})
+            return "pending" if accepted else "failed"
+
+        started = int(self.state.clock())
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            results = dict(zip((light["id"] for light in targets), pool.map(send, targets)))
+
+        deadline = time.monotonic() + 4
+        while "pending" in results.values():
+            if self.hue and any(entity.startswith("hue:") and status == "pending"
+                                for entity, status in results.items()):
+                self.hue.refresh()
+            with self.state.changed:
+                for room in self.state.snapshot()["lightingRooms"]:
+                    for light in room["lights"]:
+                        if results.get(light["id"]) == "pending" and self.matches(light, field, value, started):
+                            results[light["id"]] = "confirmed"
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or "pending" not in results.values():
+                    break
+                self.state.changed.wait(timeout=min(remaining, 0.6))
+        return {"results": [
+            {"id": entity, "status": "unconfirmed" if status == "pending" else status}
+            for entity, status in results.items()
+        ]}
+
+    @staticmethod
+    def matches(light, field, value, started):
+        reading = light.get(field) or {}
+        return (reading.get("fresh") is True and reading.get("value") == value
+                and reading.get("observedAt") is not None and reading["observedAt"] >= started
+                and (field == "on" or (light.get("on") or {}).get("value") is True))

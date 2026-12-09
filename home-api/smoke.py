@@ -46,7 +46,7 @@ def main(directory):
     (directory / "mosquitto.conf").write_text(
         f"listener {broker_port} 127.0.0.1\nallow_anonymous true\n", encoding="utf-8")
     config = json.loads((ROOT / "config.silent.json").read_text())
-    config.update(port=broker_port, listen_port=web_port, allow_writes=True)
+    config.update(port=broker_port, listen_port=web_port, allow_writes=True, allow_lighting_writes=True)
     (directory / "config.json").write_text(json.dumps(config), encoding="utf-8")
     root_url = f"http://127.0.0.1:{web_port}/api/home/v1"
     origin = f"http://127.0.0.1:{web_port}"
@@ -89,7 +89,8 @@ def main(directory):
         backend = subprocess.Popen(
             [sys.executable, str(ROOT / "server.py"), "--config", str(directory / "config.json"),
              "--database", str(directory / "state.db")],
-            env={**os.environ, "HOME_API_ORIGIN": origin})
+            env={**{key: value for key, value in os.environ.items() if not key.startswith("HOME_API_HUE_")},
+                 "HOME_API_ORIGIN": origin})
         wait_for(lambda: read("/state")["brokerConnected"])
 
         try:
@@ -142,7 +143,24 @@ def main(directory):
         device.publish(heat_topic, '{"occupied_heating_setpoint":21}', qos=1).wait_for_publish(2)
         wait_for(lambda: read("/commands/" + heat_command["requestId"])["status"] == "confirmed")
         assert read("/state")["light"]["on"]["value"] is True
-        print("Isolated MQTT, HTTP and two-client SSE smoke passed")
+        previous_handler = device.on_message
+
+        def fake_lamp(client, userdata, message):
+            previous_handler(client, userdata, message)
+            if message.topic == light_topic + "/set":
+                client.publish(message.topic.removesuffix("/set"), message.payload, qos=1)
+
+        device.on_message = fake_lamp
+        lighting = {"scope": "room", "id": "bedroom", "field": "on", "value": False}
+        result = read("/lighting/commands", lighting)
+        statuses = {item["id"]: item["status"] for item in result["results"]}
+        assert statuses == {
+            "hue:18": "unavailable", "hue:19": "unavailable",
+            "hue:6": "unavailable", "poster": "confirmed",
+        }, statuses
+        assert writes.get(timeout=5) == (light_topic + "/set", {"state": "OFF"})
+        assert read("/state")["light"]["on"]["value"] is False
+        print("Isolated MQTT, lighting HTTP and two-client SSE smoke passed")
     finally:
         device.disconnect()
         device.loop_stop()

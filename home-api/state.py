@@ -63,6 +63,7 @@ class HomeState:
             for row in self.db.execute("SELECT * FROM observations")
         }
         self.light = config["light"]
+        self.lighting = None
         self.heating = config["heating"]
         self.heating_rooms = [self.heating, *config.get("heating_rooms", [])]
         self.outlets = config.get("outlets", [])
@@ -70,6 +71,9 @@ class HomeState:
             self.light["topic"]: [("on", "state")],
             **{item["topic"]: [(item["id"], "state")] for item in self.outlets},
         }
+        for outlet in self.outlets:
+            if outlet.get("metered"):
+                self.routes[outlet["topic"]].append((f"power:{outlet['id']}", "power"))
         for room in self.heating_rooms:
             self.routes.setdefault(room["topic"], []).extend([
                 (self.room_field(room, "targetC"), room.get("setpoint_property", self.heating["setpoint_property"])),
@@ -160,11 +164,21 @@ class HomeState:
 
     def update_hue(self, lights):
         with self.changed:
+            if lights is not None:
+                previous = {item["id"]: item for item in self.hue["lights"]}
+                for light in lights:
+                    old = previous.get(light["id"], {})
+                    for field in ("on", "brightness"):
+                        reading = light.get(field)
+                        prior = old.get(field, {})
+                        if reading and not reading["fresh"] and reading["value"] == prior.get("value"):
+                            reading["observedAt"] = prior["observedAt"]
             updated = {
                 "configured": True,
                 "reachable": lights is not None,
                 "lights": lights if lights is not None else [
-                    {**item, "on": {**item["on"], "fresh": False}} for item in self.hue["lights"]
+                    {key: ({**value, "fresh": False} if key in ("on", "brightness") else value)
+                     for key, value in item.items()} for item in self.hue["lights"]
                 ],
             }
             if updated != self.hue:
@@ -204,7 +218,7 @@ class HomeState:
                 if row:
                     latest[entity["id"]] = {"requestId": row["id"], "status": row["status"]}
             writes = self.config["allow_writes"]
-            return {
+            result = {
                 "revision": self.revision,
                 "brokerConnected": self.connected,
                 "light": {
@@ -214,7 +228,9 @@ class HomeState:
                 "outlets": [
                     {"id": self.light["id"], "name": self.light.get("name", "Poster Light"), "on": light},
                     *[{"id": item["id"], "name": item["name"],
-                       "on": self.reading(item["id"], item["fresh_seconds"])} for item in self.outlets],
+                       "on": self.reading(item["id"], item["fresh_seconds"]),
+                       **({"powerW": self.reading(f"power:{item['id']}", item["fresh_seconds"])}
+                          if item.get("metered") else {})} for item in self.outlets],
                 ],
                 "hue": self.hue,
                 "heatingRooms": heating_rooms,
@@ -227,6 +243,10 @@ class HomeState:
                                  and self.heating["id"] not in active)
                 }
             }
+
+            if self.lighting is not None:
+                result["lightingRooms"] = self.lighting.room_snapshot(result)
+            return result
 
     def command(self, principal, request_id):
         with self.changed, self.db:

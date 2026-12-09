@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import paho.mqtt.client as mqtt
 
 from hue_read import HueReader
+from lighting import Lighting
 from state import HomeState, RequestError
 
 
@@ -94,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.events(principal)
             elif method == "GET" and path.startswith(PREFIX + "/commands/"):
                 self.json_response(200, state.command(principal, path.rsplit("/", 1)[-1]))
-            elif method == "POST" and path == PREFIX + "/commands":
+            elif method == "POST" and path in (PREFIX + "/commands", PREFIX + "/lighting/commands"):
                 self.authorize_write()
                 if self.headers.get_content_type() != "application/json":
                     raise RequestError(415, "Expected application/json")
@@ -105,8 +106,11 @@ class Handler(BaseHTTPRequestHandler):
                     body = json.loads(self.rfile.read(length))
                 except (ValueError, UnicodeError):
                     raise RequestError(400, "Invalid JSON command") from None
-                result = state.submit(principal, body)
-                self.json_response(202 if result["status"] == "pending" else 200, result)
+                if path == PREFIX + "/lighting/commands":
+                    self.json_response(200, state.lighting.submit(body))
+                else:
+                    result = state.submit(principal, body)
+                    self.json_response(202 if result["status"] == "pending" else 200, result)
             else:
                 raise RequestError(404, "Route not found")
         except RequestError as error:
@@ -162,6 +166,8 @@ def main():
     hue_bridge = os.environ.get("HOME_API_HUE_BRIDGE")
     hue_pairing = os.environ.get("HOME_API_HUE_PAIRING_FILE")
     hue = HueReader(hue_bridge, hue_pairing, state.update_hue) if hue_bridge and hue_pairing else None
+
+    state.lighting = Lighting(state, hue)
 
     client.on_connect = on_connect
     client.on_subscribe = on_subscribe

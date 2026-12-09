@@ -27,12 +27,27 @@
       "id": "sonos-front",
       "name": "Sonos Front",
       "topic": "lzig/sonos front socket",
-      "fresh_seconds": 900
+      "fresh_seconds": 900,
+      "metered": true
     },
     {
       "id": "sonos-rear",
       "name": "Sonos Rear",
       "topic": "lzig/sonos rear socket",
+      "fresh_seconds": 900,
+      "metered": true
+    },
+    {
+      "id": "pc",
+      "name": "PC",
+      "topic": "lzig/pc socket",
+      "fresh_seconds": 900,
+      "metered": true
+    },
+    {
+      "id": "office-lifx",
+      "name": "LIFX lamp",
+      "topic": "lzig/lifx socket",
       "fresh_seconds": 900
     }
   ],
@@ -60,6 +75,163 @@
       "name": "Office",
       "topic": "lzig/office heat",
       "ambient_topic": "lzig/office weather"
+    }
+  ],
+  "allow_lighting_writes": false,
+  "lighting_rooms": [
+    {
+      "id": "livingroom",
+      "name": "Living room",
+      "lights": [
+        {
+          "id": "hue:31",
+          "name": "LivingTop1"
+        },
+        {
+          "id": "hue:41",
+          "name": "LivingTop2"
+        },
+        {
+          "id": "hue:35",
+          "name": "LivingTop3"
+        },
+        {
+          "id": "hue:32",
+          "name": "LivingTop4"
+        },
+        {
+          "id": "hue:33",
+          "name": "LivingTop5"
+        },
+        {
+          "id": "hue:28",
+          "name": "malms 1"
+        },
+        {
+          "id": "hue:30",
+          "name": "malms 2"
+        },
+        {
+          "id": "hue:29",
+          "name": "malms 3"
+        },
+        {
+          "id": "hue:37",
+          "name": "malms 4"
+        }
+      ]
+    },
+    {
+      "id": "bedroom",
+      "name": "Bedroom",
+      "lights": [
+        {
+          "id": "hue:18",
+          "name": "Bed Malm"
+        },
+        {
+          "id": "hue:19",
+          "name": "Bed N"
+        },
+        {
+          "id": "hue:6",
+          "name": "Bed W"
+        },
+        {
+          "id": "poster",
+          "name": "Poster Light"
+        }
+      ]
+    },
+    {
+      "id": "office",
+      "name": "Office",
+      "lights": [
+        {
+          "id": "hue:39",
+          "name": "office curtain"
+        },
+        {
+          "id": "hue:44",
+          "name": "Office desk"
+        },
+        {
+          "id": "hue:27",
+          "name": "office main"
+        },
+        {
+          "id": "office-lifx",
+          "name": "LIFX lamp"
+        }
+      ]
+    },
+    {
+      "id": "kitchen",
+      "name": "Kitchen",
+      "lights": [
+        {
+          "id": "hue:20",
+          "name": "Kitchen"
+        }
+      ]
+    },
+    {
+      "id": "hallway",
+      "name": "Hallway",
+      "lights": [
+        {
+          "id": "hue:12",
+          "name": "Entrance White 1"
+        },
+        {
+          "id": "hue:16",
+          "name": "Entrance White 2"
+        },
+        {
+          "id": "hue:40",
+          "name": "Entrance White 3"
+        },
+        {
+          "id": "hue:36",
+          "name": "Entrance White 4"
+        },
+        {
+          "id": "hue:42",
+          "name": "Entrance White 5"
+        },
+        {
+          "id": "hue:26",
+          "name": "corridor"
+        }
+      ]
+    },
+    {
+      "id": "toilet",
+      "name": "Toilet",
+      "lights": [
+        {
+          "id": "hue:43",
+          "name": "Toilet"
+        },
+        {
+          "id": "hue:45",
+          "name": "Toilet1"
+        },
+        {
+          "id": "hue:46",
+          "name": "Toilet2"
+        }
+      ]
+    },
+    {
+      "id": "bathroom",
+      "name": "Bathroom",
+      "lights": [
+        {
+          "id": "hue:23",
+          "name": "Bathroom main"
+        }
+      ]
     }
   ]
 }
