@@ -1,0 +1,3 @@
+[Unit]
+# Match the Radio URL in /etc/default/otbr-agent, ideally by serial identity.
+ConditionPathExists=/dev/ttyACM0
