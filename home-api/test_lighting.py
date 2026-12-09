@@ -17,6 +17,8 @@ class FixtureHue:
         self.calls = []
         self.lights = {
             "18": {"name": "Bed Malm", "state": {"on": True, "bri": 127, "reachable": True}},
+            "28": {"name": "malms 1", "state": {"on": True, "bri": 127, "reachable": True}},
+            "31": {"name": "LivingTop1", "state": {"on": True, "bri": 127, "reachable": True}},
             "20": {"name": "Kitchen", "state": {"on": True, "bri": 127, "reachable": False}},
             "26": {"name": "corridor", "state": {"on": True, "bri": 127, "reachable": False}},
             "12": {"name": "Entrance White 1", "state": {"on": False, "bri": 127, "reachable": True}},
@@ -98,6 +100,17 @@ class LightingTest(unittest.TestCase):
         self.assertEqual(self.hue.calls, [("45", "brightness", 50)])
         self.assertEqual(results["hue:45"], "confirmed")
         self.assertEqual(results["hue:43"], "unavailable")
+
+    def test_group_scope_controls_only_its_room_members(self):
+        state = self.state.snapshot()
+        living = next(room for room in state["lightingRooms"] if room["id"] == "livingroom")
+        self.assertEqual([group["name"] for group in living["groups"]], ["Malms", "Living Top"])
+        results = self.command("group", "livingroom-malms", "on", False)
+        self.assertEqual(self.hue.calls, [("28", "on", False)])
+        self.assertEqual(set(results), {"hue:28", "hue:30", "hue:29", "hue:37"})
+        self.hue.calls.clear()
+        self.command("group", "livingroom-top", "brightness", 60)
+        self.assertEqual(self.hue.calls, [("31", "brightness", 60)])
 
     def test_write_gate_and_invalid_scope_send_nothing(self):
         for request in [("all", "", "on", True), ("light", "pc", "on", False)]:

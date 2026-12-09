@@ -44,7 +44,7 @@ class Lighting:
                      if light["available"] and light["on"] and light["on"]["fresh"]]
             rooms.append({
                 "id": room["id"], "name": room["name"], "controllable": controllable,
-                "on": any(known) if known else None, "lights": lights,
+                "on": any(known) if known else None, "lights": lights, "groups": room.get("groups", []),
             })
         return rooms
 
@@ -52,7 +52,7 @@ class Lighting:
         if not isinstance(body, dict):
             raise RequestError(400, "Expected a JSON object")
         scope, entity, field, value = (body.get(key) for key in ("scope", "id", "field", "value"))
-        if scope not in ("all", "room", "light") or not isinstance(entity, str):
+        if scope not in ("all", "room", "group", "light") or not isinstance(entity, str):
             raise RequestError(400, "Invalid lighting target")
         if field == "on" and type(value) is bool:
             if scope == "all" and value:
@@ -70,6 +70,8 @@ class Lighting:
                 for light in room["lights"]
                 if scope == "all" or (scope == "room" and room["id"] == entity)
                 or (scope == "light" and light["id"] == entity)
+                or (scope == "group" and any(group["id"] == entity and light["id"] in group["lightIds"]
+                                             for group in room["groups"]))
                 if field == "on" or light["dimmable"]
             ]
             if not targets:

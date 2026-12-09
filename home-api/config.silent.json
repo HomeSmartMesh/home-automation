@@ -173,6 +173,29 @@
           "id": "hue:37",
           "name": "malms 4"
         }
+      ],
+      "groups": [
+        {
+          "id": "livingroom-malms",
+          "name": "Malms",
+          "lightIds": [
+            "hue:28",
+            "hue:30",
+            "hue:29",
+            "hue:37"
+          ]
+        },
+        {
+          "id": "livingroom-top",
+          "name": "Living Top",
+          "lightIds": [
+            "hue:31",
+            "hue:41",
+            "hue:35",
+            "hue:32",
+            "hue:33"
+          ]
+        }
       ]
     },
     {
