@@ -1,0 +1,3 @@
+# Match Silent's radios by USB serial and interface, independently of tty numbering.
+SUBSYSTEM=="tty", ENV{ID_BUS}=="usb", ENV{ID_VENDOR_ID}=="10c4", ENV{ID_MODEL_ID}=="ea60", ENV{ID_SERIAL_SHORT}=="56834eb409a1ef11a056a1a361ce3355", ENV{ID_USB_INTERFACE_NUM}=="00", SYMLINK+="silent-zigbee"
+SUBSYSTEM=="tty", ENV{ID_BUS}=="usb", ENV{ID_VENDOR_ID}=="1915", ENV{ID_MODEL_ID}=="0000", ENV{ID_SERIAL_SHORT}=="556E4B5960F0669B", ENV{ID_USB_INTERFACE_NUM}=="00", SYMLINK+="silent-thread"
