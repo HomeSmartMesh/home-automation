@@ -22,9 +22,14 @@ fi
 source_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 runtime="$HOME/.local/share/home-automation-api/runtime"
 config="$HOME/.config/home-automation-api/config.json"
-backup=$(mktemp -d "$HOME/.local/share/home-automation-api/before-lighting.XXXXXXXX")
-files="server.py state.py hue_read.py lighting.py zigbee_health.py heating_control.py socket_history.py"
+files="server.py state.py hue_read.py lighting.py zigbee_health.py heating_control.py socket_history.py battery_monitor.py battery-inventory.yaml"
 unit=home-automation-api.service
+
+if ! "$runtime/.venv/bin/python" -c "import yaml" 2>/dev/null; then
+    printf '%s\n' 'Install the pinned PyYAML wheel in the service venv before refreshing.' >&2
+    exit 1
+fi
+backup=$(mktemp -d "$HOME/.local/share/home-automation-api/before-lighting.XXXXXXXX")
 
 cp -p "$config" "$backup/config.json"
 for file in $files; do
@@ -36,7 +41,11 @@ rollback() {
     if [ "$completed" = true ]; then return; fi
     cp -p "$backup/config.json" "$config"
     for file in $files; do
-        if [ -f "$backup/$file" ]; then cp -p "$backup/$file" "$runtime/$file"; fi
+        if [ -f "$backup/$file" ]; then
+            cp -p "$backup/$file" "$runtime/$file"
+        else
+            rm -f "$runtime/$file"
+        fi
     done
     systemctl --user restart "$unit"
 }
@@ -64,6 +73,12 @@ for room in template["heating_rooms"]:
     rooms[room["id"]] = {**room, **rooms.get(room["id"], {}),
                          "presets": room["presets"], "control_step_c": room["control_step_c"]}
 config["heating_rooms"] = list(rooms.values())
+config["heating_target_source"] = template["heating_target_source"]
+if config["heating_target_source"] == "eurotronic_display":
+    for room in (config["heating"], *config["heating_rooms"]):
+        room.pop("setpoint_property", None)
+        room.pop("valve_diagnostics_topic", None)
+config["valve_recovery_rooms"] = template.get("valve_recovery_rooms", {})
 for key in ("presets", "control_step_c"):
     config["heating"][key] = template["heating"][key]
 for key, value in zip(("allow_lighting_writes", "allow_heating_writes"), sys.argv[3:]):
@@ -89,23 +104,30 @@ from pathlib import Path
 from urllib.request import urlopen
 
 config = json.loads(Path(sys.argv[1]).read_text())
-url = f"http://127.0.0.1:{config['listen_port']}/api/home/v1/state"
+url = f"http://127.0.0.1:{config['listen_port']}/api/home/v1"
 for attempt in range(10):
     try:
-        with urlopen(url, timeout=3) as response:
+        with urlopen(f"{url}/state", timeout=3) as response:
             snapshot = json.load(response)
         expected = [room["id"] for room in config["lighting_rooms"]]
         assert [room["id"] for room in snapshot["lightingRooms"]] == expected
         assert "pc" in [item["id"] for item in snapshot["outlets"]]
+        with urlopen(f"{url}/batteries", timeout=5) as response:
+            assert json.load(response)["available"]
         assert len(snapshot["socketMeters"]) == len(config["socket_monitors"])
         assert snapshot["heatingAway"]["targetC"] == config["heating_away_c"]
         assert all("control" in room for room in snapshot["heatingRooms"])
+        if config["heating_target_source"] == "eurotronic_display":
+            assert all(room["targetC"] == room["effectiveTargetC"] for room in snapshot["heatingRooms"])
+        for room in config["valve_recovery_rooms"]:
+            with urlopen(f"{url}/heating/recovery/{room}", timeout=3) as response:
+                assert json.load(response)["enabled"]
         break
     except (OSError, ValueError, AssertionError, KeyError):
         if attempt == 9:
             raise
         time.sleep(1)
-print("Verified lighting inventory, PC socket and heating controls through the loopback API.")
+print("Verified lighting inventory, PC socket, heating controls, valve recovery and batteries through the loopback API.")
 PY
 
 completed=true

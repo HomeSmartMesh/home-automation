@@ -66,11 +66,15 @@ class HomeState:
         self.light = config["light"]
         self.lighting = None
         self.heating = config["heating"]
+        self.eurotronic_display_target = config.get("heating_target_source") == "eurotronic_display"
+        if self.eurotronic_display_target and not config.get("zigbee_base_topic"):
+            raise ValueError("Eurotronic display targets require zigbee_base_topic")
         self.heating_rooms = [self.heating, *config.get("heating_rooms", [])]
         self.heating_by_id = {room["id"]: room for room in self.heating_rooms}
         self.command_entities = {"on": self.light["id"], **{
-            self.room_field(room, "targetC"): room["id"] for room in self.heating_rooms
+            self.heating_target_field(room): room["id"] for room in self.heating_rooms
         }}
+        self.valve_routes = {}
         self.outlets = config.get("outlets", [])
         self.routes = {
             self.light["topic"]: [("on", "state")],
@@ -95,22 +99,61 @@ class HomeState:
                                           (relay + "/power", f"power:{entity}", "power")):
                     self.scalar_routes[topic] = key
                     self.routes[topic] = [(field, key)]
+        zigbee_base = config.get("zigbee_base_topic")
         for room in self.heating_rooms:
-            self.routes.setdefault(room["topic"], []).extend([
-                (self.room_field(room, "targetC"), self.setpoint_property(room)),
-                (self.room_field(room, "thermostatC"), "local_temperature"),
-                (self.room_field(room, "mode"), "system_mode"),
-            ])
-            self.routes.setdefault(room["ambient_topic"], []).append(
+            if zigbee_base:
+                topic = f"{zigbee_base}/valve-diagnostics/{room['id']}/heating_demand"
+                self.valve_routes[topic] = ("valuePct", [self.room_field(room, "valveDemandPct")])
+                self.routes.setdefault(topic, [])
+            room_routes = self.routes.setdefault(room["topic"], [])
+            room_routes.append((self.room_field(room, "mode"), "system_mode"))
+            valve_topic = self.valve_diagnostics_topic(room)
+            if valve_topic:
+                # The per-attribute feed uses new keys so old cached observations cannot seed it.
+                for attribute, field in (
+                    (self.setpoint_property(room), self.heating_target_field(room)),
+                    ("current_heating_setpoint", self.room_field(room, "effectiveTargetC")),
+                    ("local_temperature", self.room_field(room, "valveTemperatureC")),
+                ):
+                    topic = f"{valve_topic}/{attribute}"
+                    _, fields = self.valve_routes.setdefault(topic, ("valueC", []))
+                    if field not in fields:
+                        fields.append(field)
+                    self.routes.setdefault(topic, [])
+            else:
+                room_routes.extend([
+                    (self.heating_target_field(room), self.setpoint_property(room)),
+                    (self.room_field(room, "thermostatC"), "local_temperature"),
+                ])
+            self.routes.setdefault(room["ambient_topic"], []).extend([
                 (self.room_field(room, "temperatureC"), "temperature"),
-            )
+                (self.room_field(room, "humidityPct"), "humidity"),
+            ])
 
     def room_field(self, room, field):
         # Keep the existing primary-zone database keys and command tracking.
         return field if room is self.heating else f"heating:{room['id']}:{field}"
 
     def setpoint_property(self, room):
+        if self.eurotronic_display_target:
+            return "current_heating_setpoint"
         return room.get("setpoint_property", self.heating["setpoint_property"])
+
+    def valve_diagnostics_topic(self, room):
+        if self.eurotronic_display_target:
+            return f"{self.config['zigbee_base_topic']}/valve-diagnostics/{room['id']}"
+        return room.get("valve_diagnostics_topic")
+
+    def heating_target_field(self, room):
+        field = "targetC"
+        if self.valve_diagnostics_topic(room):
+            field = ("effectiveTargetC" if self.setpoint_property(room) == "current_heating_setpoint"
+                     else "reportedCommandTargetC")
+        return self.room_field(room, field)
+
+    def heating_paused(self, room):
+        mode, _, _ = self.observations.get(self.room_field(room, "mode"), (None, None, None))
+        return self.setpoint_property(room) == "current_heating_setpoint" and mode == "off"
 
     def heating_limits(self, room, dedicated):
         minimum = room.get("min_c", self.heating["min_c"])
@@ -126,11 +169,17 @@ class HomeState:
 
     def room_snapshot(self, room):
         ttl = room.get("fresh_seconds", self.heating["fresh_seconds"])
+        diagnosed = self.valve_diagnostics_topic(room)
+        sensed_field = "valveTemperatureC" if diagnosed else "thermostatC"
         return {
             "id": room["id"],
             "name": room.get("name", "Living room"),
             **{field: self.reading(self.room_field(room, field), ttl)
-               for field in ("temperatureC", "targetC", "thermostatC", "mode")},
+               for field in ("temperatureC", "humidityPct", "valveDemandPct", "mode")},
+            "targetC": self.reading(self.heating_target_field(room), ttl),
+            "thermostatC": self.reading(self.room_field(room, sensed_field), ttl),
+            **({"effectiveTargetC": self.reading(self.room_field(room, "effectiveTargetC"), ttl)}
+               if diagnosed else {}),
         }
 
     def notify(self):
@@ -154,6 +203,10 @@ class HomeState:
         with self.changed, self.db:
             if not self.connected:
                 return
+            if topic in self.valve_routes:
+                key, fields = self.valve_routes[topic]
+                self.observe_valve_attributes(key, fields, message, retained)
+                return
             changed = False
             for field, key in routes:
                 value = message.get(key)
@@ -165,15 +218,31 @@ class HomeState:
                     pass
                 elif key in ("state", "system_mode", "relay_status") or not number(value):
                     continue
+                elif key == "humidity" and not 0 <= value <= 100:
+                    continue
                 else:
                     value = float(value)
                 changed |= self.observe_field(field, value, message.get("last_seen"), retained)
             if changed:
                 self.notify()
 
-    def observe_field(self, field, value, last_seen, retained):
+    def observe_valve_attributes(self, key, fields, message, retained):
+        value = message.get(key)
+        millis = message.get("observedAtMs")
+        minimum = 0 if key == "valuePct" else -50
+        if (message.get("kind") not in ("attributeReport", "readResponse")
+                or not number(value) or not minimum <= value <= 100
+                or type(millis) is not int or not 0 < millis <= self.clock() * 1000):
+            return
+        changed = False
+        for field in fields:
+            changed |= self.observe_field(field, float(value), None, retained, exact_time=millis / 1000)
+        if changed:
+            self.notify()
+
+    def observe_field(self, field, value, last_seen, retained, *, exact_time=None):
         received = self.clock()
-        stamp = device_report_time(last_seen, received)
+        stamp = exact_time if exact_time is not None else device_report_time(last_seen, received)
         source = "device" if stamp is not None else "server"
         observed = stamp if stamp is not None else (None if retained else received)
         previous = self.observations.get(field)
@@ -250,6 +319,22 @@ class HomeState:
         with self.changed:
             return self.connected
 
+    def socket_snapshot(self, meter, active):
+        entity = meter["id"]
+        on = self.reading("on" if entity == self.light["id"] else entity, 900)
+        relay = self.reading(f"relay:{entity}", 900)
+        controllable = meter.get("controllable") is True and bool(meter.get("topic"))
+        return {
+            "id": entity, "name": meter["name"], "room": meter["room"],
+            "powerW": self.reading(f"power:{entity}", 900),
+            "on": on, "relayStatus": relay,
+            "configured": "topic" in meter or "relay_topic" in meter,
+            "controllable": controllable,
+            "writable": (controllable and self.config.get("allow_lighting_writes") is True
+                         and on["fresh"] and entity not in active
+                         and relay["value"] != "overpower"),
+        }
+
     def snapshot(self, principal=None):
         with self.changed, self.db:
             self.expire()
@@ -264,7 +349,8 @@ class HomeState:
                     **self.room_snapshot(room),
                     "control": {"minC": minimum, "maxC": maximum, "stepC": step,
                                 "presets": room.get("presets", []),
-                                "writable": heating_enabled and room["id"] not in active},
+                                "writable": (heating_enabled and room["id"] not in active
+                                             and not self.heating_paused(room))},
                 })
             primary = heating_rooms[0]
             latest = {}
@@ -290,13 +376,7 @@ class HomeState:
                        **({"powerW": self.reading(f"power:{item['id']}", item["fresh_seconds"])}
                           if item.get("metered") else {})} for item in self.outlets],
                 ],
-                "socketMeters": [{
-                    "id": meter["id"], "name": meter["name"], "room": meter["room"],
-                    "powerW": self.reading(f"power:{meter['id']}", 900),
-                    "on": self.reading("on" if meter["id"] == self.light["id"] else meter["id"], 900),
-                    "relayStatus": self.reading(f"relay:{meter['id']}", 900),
-                    "configured": "topic" in meter or "relay_topic" in meter,
-                } for meter in self.socket_monitors],
+                "socketMeters": [self.socket_snapshot(meter, active) for meter in self.socket_monitors],
                 "hue": self.hue,
                 "heatingRooms": heating_rooms,
                 "heatingAway": {"targetC": self.config.get("heating_away_c"), "writable": heating_enabled},
@@ -306,7 +386,7 @@ class HomeState:
                     "minC": self.heating["min_c"], "maxC": self.heating["max_c"],
                     "stepC": self.heating["step_c"],
                     "writable": (writes and primary["targetC"]["fresh"] and primary["temperatureC"]["fresh"]
-                                 and self.heating["id"] not in active)
+                                 and self.heating["id"] not in active and not self.heating_paused(self.heating))
                 }
             }
 
@@ -370,7 +450,8 @@ class HomeState:
                 active = self.db.execute(
                     "SELECT 1 FROM commands WHERE entity=? AND status='pending'", (entity_id,),
                 ).fetchone()
-                writable = self.config.get("allow_heating_writes") and reading["fresh"] and not active
+                writable = (self.config.get("allow_heating_writes") and reading["fresh"] and not active
+                            and not self.heating_paused(entity))
             else:
                 snapshot = self.snapshot()[kind]
                 reading = snapshot[field]

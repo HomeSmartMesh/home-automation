@@ -3,16 +3,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Event
 from typing import Any
-
-
-def _now_s() -> float:
-    return time.time()
+from uuid import uuid4
 
 
 def _load_json(path: Path) -> Any:
@@ -68,6 +66,23 @@ class ConfigureResult:
     payload: Any
 
 
+def _wait_for_reply(messages: Queue[dict], transaction: str, device: str, timeout_s: float) -> dict | None:
+    deadline = time.monotonic() + timeout_s
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            response = messages.get(timeout=remaining)
+        except Empty:
+            return None
+        if response.get("transaction") != transaction:
+            continue
+        if response.get("status") == "error":
+            return response
+        data = response.get("data")
+        if response.get("status") == "ok" and isinstance(data, dict) and data.get("id") == device:
+            return response
+    return None
+
+
 def _configure_devices(
     *,
     host: str,
@@ -87,41 +102,44 @@ def _configure_devices(
     request_topic = f"{base_topic}/bridge/request/device/configure"
     response_topic = f"{base_topic}/bridge/response/device/configure"
 
-    messages: list[str] = []
+    messages: Queue[dict] = Queue()
+    subscribed = Event()
 
     def on_message(_client: mqtt.Client, _userdata: object, msg: mqtt.MQTTMessage) -> None:
+        if msg.retain:
+            return
         try:
-            messages.append(msg.payload.decode("utf-8", "replace"))
-        except Exception:
-            messages.append(repr(msg.payload))
+            response = json.loads(msg.payload)
+        except ValueError:
+            return
+        if isinstance(response, dict) and isinstance(response.get("transaction"), str):
+            messages.put(response)
 
-    client = mqtt.Client(client_id=f"eurotronic-reconfigure-{os.getpid()}-{int(_now_s())}")
+    def on_subscribe(_client: mqtt.Client, _userdata: object, _mid: int, granted_qos: list[int]) -> None:
+        if granted_qos and granted_qos[0] < 128:
+            subscribed.set()
+
+    client = mqtt.Client(client_id=f"eurotronic-reconfigure-{uuid4().hex}")
     client.on_message = on_message
+    client.on_subscribe = on_subscribe
     client.connect(host, port, keepalive=30)
-    client.subscribe(response_topic, qos=0)
     client.loop_start()
 
     results: list[ConfigureResult] = []
     try:
+        status, _ = client.subscribe(response_topic, qos=0)
+        if status != mqtt.MQTT_ERR_SUCCESS or not subscribed.wait(timeout_s):
+            raise RuntimeError("Could not subscribe to the Zigbee2MQTT configure response topic")
         for device in devices:
-            start_idx = len(messages)
-            client.publish(request_topic, payload=device, qos=0, retain=False)
-            deadline = _now_s() + timeout_s
-            while _now_s() < deadline and len(messages) == start_idx:
-                time.sleep(0.05)
-
-            if len(messages) == start_idx:
-                results.append(ConfigureResult(device=device, ok=False, payload=None))
+            transaction = str(uuid4())
+            request = json.dumps({"id": device, "transaction": transaction})
+            publish = client.publish(request_topic, payload=request, qos=0, retain=False)
+            if publish.rc != mqtt.MQTT_ERR_SUCCESS:
+                results.append(ConfigureResult(device, False, {"error": "MQTT publish failed"}))
                 continue
-
-            raw = messages[start_idx]
-            try:
-                payload = json.loads(raw)
-            except Exception:
-                payload = raw
-
-            ok = isinstance(payload, dict) and payload.get("status") == "ok"
-            results.append(ConfigureResult(device=device, ok=ok, payload=payload))
+            response = _wait_for_reply(messages, transaction, device, timeout_s)
+            results.append(ConfigureResult(device, response is not None and response["status"] == "ok",
+                                           response or {"error": "No matching configure reply before timeout"}))
     finally:
         client.loop_stop()
         try:
@@ -167,13 +185,14 @@ def main(argv: list[str]) -> int:
             )
             return 2
 
-    results = _configure_devices(
-        host=args.mqtt_host,
-        port=args.mqtt_port,
-        base_topic=args.base_topic,
-        devices=devices,
-        timeout_s=args.timeout_s,
-    )
+    try:
+        results = _configure_devices(
+            host=args.mqtt_host, port=args.mqtt_port, base_topic=args.base_topic,
+            devices=devices, timeout_s=args.timeout_s,
+        )
+    except (OSError, RuntimeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
     failures = 0
     for r in results:

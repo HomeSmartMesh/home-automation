@@ -21,3 +21,15 @@ For commissioning, restart each radio service individually when its brief outage
 ## Initial failure
 
 On 2026-12-09 the Thread agent restarted against the absent `/dev/ttyACM0`. The only enumerated USB serial adapter belonged to the active Zigbee coordinator. The Thread web UI is a separate service. Its HTTP response alone does not establish radio health.
+
+## Bathroom Thread recovery on December 10
+
+Silent still had the Sonoff Zigbee coordinator on `/dev/ttyUSB0`. The Thread adapter was missing, so `otbr-agent.service` kept restarting against its configured `/dev/ttyACM0`. The Thread tag bridge was still listening on UDP 4141. The Home API had no temperature or humidity for Bathroom's `thread_tags/thingy02/env` feed.
+
+After the user reconnected the Nordic nRF52, it appeared as the Nordic Thread Co-Processor (1915:0000) on `/dev/ttyACM0`. OTBR returned to leader and `wpan0` came back. A USB power cycle of the Bathroom Thingy restored its reports. At 20:13:54 CET the app feed received 22.7 ?C and 56.2% relative humidity. Subsequent reports continued. Both role aliases and their service settings were verified after the installer ran.
+
+## Manual diagnosis and replacement
+
+Use `lsusb`, `lsusb -t`, `/dev/serial/by-id/`, `/dev/serial/by-path/` and `udevadm info --query=property --name <tty>` to identify the radio. Keep the working Sonoff connected while checking the Thread adapter. A USB device that appears without a tty needs its cable, interface or firmware checked before use as a serial RCP.
+
+The optional `radio-udev.py` helper can preview replacement Thread rules from a verified `--thread-device <tty>`. If a replacement has no unique serial, `--thread-by-path` selects its known physical port. Review the output and update the installer's expected source link to match that identity before deploying. Preserve the existing Thread dataset and confirm both aliases resolve to distinct radios.

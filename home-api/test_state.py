@@ -29,8 +29,13 @@ class SharedStateTest(unittest.TestCase):
 
     def live(self):
         self.state.observe(self.config["light"]["topic"], {"state": "OFF"}, False)
-        self.state.observe(self.config["heating"]["topic"], {"occupied_heating_setpoint": 20}, False)
+        self.observe_valve("livingroom", "current_heating_setpoint", 20, int(self.now * 1000))
         self.state.observe(self.config["heating"]["ambient_topic"], {"temperature": 18.5}, False)
+
+    def observe_valve(self, room, attribute, value, millis, retained=False):
+        self.state.observe(f"lzig/valve-diagnostics/{room}/{attribute}", {
+            "valueC": value, "observedAtMs": millis, "kind": "attributeReport",
+        }, retained)
 
     def test_retained_cannot_unlock_writes_or_confirm(self):
         self.state.observe(self.config["light"]["topic"], {"state": "OFF"}, True)
@@ -52,9 +57,15 @@ class SharedStateTest(unittest.TestCase):
             self.state.submit("user", command)
         command["value"] = 21
         self.state.submit("user", command)
-        self.assertEqual(self.published[-1][1], {"occupied_heating_setpoint": 21})
+        self.assertEqual(self.published[-1][1], {"current_heating_setpoint": 21})
         self.state.observe(self.config["heating"]["topic"], {"occupied_heating_setpoint": 21}, False)
+        self.assertEqual(self.state.command("user", command["requestId"])["status"], "pending")
+        self.observe_valve("livingroom", "current_heating_setpoint", 21, 100_000)
         self.assertEqual(self.state.command("user", command["requestId"])["status"], "confirmed")
+        self.state.observe(self.config["heating"]["topic"], {"system_mode": "off"}, False)
+        self.assertFalse(self.state.snapshot()["heating"]["writable"])
+        with self.assertRaises(RequestError):
+            self.state.submit("user", {"requestId": str(uuid4()), "entityId": "livingroom", "value": 20})
         self.assertEqual(self.state.snapshot()["heating"]["temperatureC"]["value"], 18.5)
 
     def test_restart_recovers_values_without_replaying(self):
@@ -69,16 +80,16 @@ class SharedStateTest(unittest.TestCase):
 
     def test_device_timestamp_survives_retained_replay(self):
         heating = self.config["heating"]
-        report = {"occupied_heating_setpoint": 20, "local_temperature": 18,
-                  "system_mode": "auto", "last_seen": "1970-01-01T00:01:35Z"}
-        self.state.observe(heating["topic"], report, True)
+        self.state.observe(heating["topic"], {"system_mode": "auto"}, True)
+        self.observe_valve("livingroom", "current_heating_setpoint", 20, 95_000, retained=True)
+        self.observe_valve("livingroom", "local_temperature", 18, 95_000, retained=True)
         snapshot = self.state.snapshot()["heating"]
         self.assertEqual(snapshot["targetC"],
                          {"value": 20, "observedAt": 95, "timestampSource": "device", "fresh": False})
         self.assertEqual(snapshot["thermostatC"]["value"], 18)
         self.assertEqual(snapshot["mode"]["value"], "auto")
         self.now += 3
-        self.state.observe(heating["topic"], report, True)
+        self.observe_valve("livingroom", "current_heating_setpoint", 20, 95_000, retained=True)
         self.assertEqual(self.state.snapshot()["heating"]["targetC"], snapshot["targetC"])
 
     def test_hue_bridge_failure_keeps_previous_aged_values(self):
@@ -93,8 +104,14 @@ class SharedStateTest(unittest.TestCase):
     def test_additional_rooms_keep_their_own_readings(self):
         self.live()
         bedroom = self.config["heating_rooms"][0]
-        self.state.observe(bedroom["topic"], {"occupied_heating_setpoint": 18,
+        self.state.observe(bedroom["topic"], {"occupied_heating_setpoint": 21,
                                              "local_temperature": 17, "system_mode": "auto"}, False)
+        base = "lzig/valve-diagnostics/bedroom"
+        self.assertIsNone(self.state.room_snapshot(bedroom)["targetC"]["value"])
+        for attribute, value in (("current_heating_setpoint", 18), ("local_temperature", 17)):
+            self.state.observe(f"{base}/{attribute}", {
+                "valueC": value, "observedAtMs": 99_000, "kind": "attributeReport",
+            }, False)
         self.state.observe(bedroom["ambient_topic"], {"temperature": 16.5}, False)
         state = self.state.snapshot()
         rooms = {room["id"]: room for room in state["heatingRooms"]}
@@ -113,3 +130,111 @@ class SharedStateTest(unittest.TestCase):
         self.state.observe(self.config["light"]["topic"], {"state": "ON"}, False)
         self.assertEqual(self.state.command("user", command["requestId"])["status"], "timed_out")
         self.assertTrue(self.state.snapshot()["light"]["on"]["value"])
+
+    def test_humidity_uses_only_the_ambient_topic_and_tracks_its_own_observation(self):
+        heating = self.config["heating"]
+        topic = heating["ambient_topic"]
+        self.assertIsNone(self.state.snapshot()["heatingRooms"][0]["humidityPct"]["value"])
+        self.state.observe(heating["topic"], {"humidity": 99}, False)
+        self.state.observe("lzig/living heater weather", {"humidity": 99}, False)
+        self.state.observe("lzig/balcony window left", {"humidity": 99}, False)
+        self.assertIsNone(self.state.snapshot()["heatingRooms"][0]["humidityPct"]["value"])
+
+        self.state.observe(topic, {"humidity": 0}, False)
+        room = self.state.snapshot()["heatingRooms"][0]
+        self.assertEqual(room["humidityPct"],
+                         {"value": 0, "observedAt": 100, "timestampSource": "server", "fresh": True})
+        self.assertIsNone(room["temperatureC"]["value"])
+        self.now += 3
+        self.state.observe(topic, {"temperature": 18.5}, False)
+        for invalid in (-1, 101, "40", True, None, float("nan")):
+            self.state.observe(topic, {"humidity": invalid}, False)
+        self.assertEqual(self.state.snapshot()["heatingRooms"][0]["humidityPct"], room["humidityPct"])
+        self.state.observe(topic, {"humidity": 100}, False)
+        self.state.observe(topic, {"humidity": 55}, True)
+        self.assertEqual(self.state.snapshot()["heatingRooms"][0]["humidityPct"]["value"], 100)
+        recovered = self.start().snapshot()["heatingRooms"][0]["humidityPct"]
+        self.assertEqual(recovered,
+                         {"value": 100, "observedAt": 103, "timestampSource": "server", "fresh": False})
+
+    def test_bathroom_humidity_uses_the_configured_thread_topic(self):
+        bathroom = next(room for room in self.config["heating_rooms"] if room["id"] == "bathroom")
+        self.state.observe(bathroom["ambient_topic"], {"humidity": 54.2}, True)
+        rooms = {room["id"]: room for room in self.state.snapshot()["heatingRooms"]}
+        self.assertEqual(rooms["bathroom"]["humidityPct"]["value"], 54.2)
+        self.assertFalse(rooms["bathroom"]["humidityPct"]["fresh"])
+        self.assertIsNone(rooms["livingroom"]["humidityPct"]["value"])
+
+    def test_all_rooms_ignore_legacy_targets_and_use_their_own_display_target(self):
+        policy = self.config.pop("heating_target_source")
+        self.config["heating"]["setpoint_property"] = "occupied_heating_setpoint"
+        legacy = self.start()
+        for room in legacy.heating_rooms:
+            legacy.observe(room["topic"], {"occupied_heating_setpoint": 25}, False)
+            self.assertEqual(legacy.room_snapshot(room)["targetC"]["value"], 25)
+        del self.config["heating"]["setpoint_property"]
+        self.config["heating_target_source"] = policy
+        self.state = self.start()
+        for number, room in enumerate(self.state.heating_rooms, start=16):
+            with self.subTest(room=room["id"]):
+                self.state.observe(room["topic"], {"occupied_heating_setpoint": 25}, False)
+                self.assertIsNone(self.state.room_snapshot(room)["targetC"]["value"])
+                self.observe_valve(room["id"], "current_heating_setpoint", number, 99_000)
+                snapshot = self.state.room_snapshot(room)
+                self.assertEqual(snapshot["targetC"], snapshot["effectiveTargetC"])
+                self.assertEqual(snapshot["targetC"]["value"], number)
+        self.assertEqual([r["targetC"]["value"] for r in self.state.snapshot()["heatingRooms"]],
+                         list(range(16, 21)))
+
+    def test_office_reads_and_writes_the_current_target(self):
+        office = next(room for room in self.config["heating_rooms"] if room["id"] == "office")
+        base = "lzig/valve-diagnostics/office"
+        self.state.observe(office["topic"], {
+            "occupied_heating_setpoint": 18, "local_temperature": 20,
+        }, False)
+        self.assertIsNone(self.state.room_snapshot(office)["targetC"]["value"])
+        self.assertIsNone(self.state.room_snapshot(office)["thermostatC"]["value"])
+
+        def observe(attribute, value, millis, retained=False):
+            self.state.observe(f"{base}/{attribute}", {
+                "valueC": value, "observedAtMs": millis, "kind": "readResponse",
+            }, retained)
+
+        observe("occupied_heating_setpoint", 16, 95_000)
+        observe("current_heating_setpoint", 22, 96_000, retained=True)
+        observe("local_temperature", 21.75, 99_000)
+        observe("current_heating_setpoint", 27, 105_000)
+        state = self.state.room_snapshot(office)
+        self.assertEqual((state["targetC"]["value"], state["targetC"]["observedAt"]), (22, 96))
+        self.assertEqual((state["effectiveTargetC"]["value"], state["effectiveTargetC"]["observedAt"]), (22, 96))
+        self.assertFalse(state["effectiveTargetC"]["fresh"])
+        self.assertEqual(state["thermostatC"]["observedAt"], 99)
+
+        self.config["allow_heating_writes"] = True
+        observe("current_heating_setpoint", 22, 99_500)
+        command = {"requestId": str(uuid4()), "entityId": "office", "value": 20}
+        self.assertEqual(self.state.submit("user", command, dedicated_heating=True)["status"], "pending")
+        self.assertEqual(self.published[-1], (office["topic"] + "/set", {"current_heating_setpoint": 20}))
+        observe("occupied_heating_setpoint", 20, 100_000)
+        self.assertEqual(self.state.command("user", command["requestId"])["status"], "pending")
+        observe("current_heating_setpoint", 20, 100_000)
+        self.assertEqual(self.state.command("user", command["requestId"])["status"], "confirmed")
+        self.state.observe(office["topic"], {"system_mode": "off"}, False)
+        command = {"requestId": str(uuid4()), "entityId": "office", "value": 21}
+        with self.assertRaises(RequestError):
+            self.state.submit("user", command, dedicated_heating=True)
+        self.assertEqual(len(self.published), 1)
+
+    def test_valve_demand_uses_its_own_report_and_distinguishes_zero_from_missing(self):
+        room = self.config["heating"]
+        base = self.config["zigbee_base_topic"]
+        topic = f"{base}/valve-diagnostics/{room['id']}/heating_demand"
+        self.assertIsNone(self.state.room_snapshot(room)["valveDemandPct"]["value"])
+        self.state.observe(room["topic"], {"pi_heating_demand": 85}, False)
+        self.assertIsNone(self.state.room_snapshot(room)["valveDemandPct"]["value"])
+        self.state.observe(topic, {"valuePct": 0, "observedAtMs": 95_000, "kind": "attributeReport"}, True)
+        self.state.observe(topic, {"valuePct": 255, "observedAtMs": 100_000, "kind": "attributeReport"}, False)
+        first = self.state.room_snapshot(room)["valveDemandPct"]
+        self.assertEqual((first["value"], first["observedAt"], first["fresh"]), (0, 95, False))
+        self.state.observe(topic, {"valuePct": 100, "observedAtMs": 100_000, "kind": "attributeReport"}, False)
+        self.assertEqual(self.state.room_snapshot(room)["valveDemandPct"]["value"], 100)

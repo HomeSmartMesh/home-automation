@@ -1,0 +1,82 @@
+// Passive Eurotronic telemetry for Zigbee2MQTT 1.37.1. Retain the deployed extension name.
+const ROOMS = new Map([
+    ["living heat", "livingroom"],
+    ["bedroom heat", "bedroom"],
+    ["office heat", "office"],
+    ["kitchen heat", "kitchen"],
+    ["bathroom heat", "bathroom"],
+]);
+const TEMPERATURE_FIELDS = {
+    localTemp: { topic: "local_temperature", min: -50, max: 100 },
+    occupiedHeatingSetpoint: { topic: "occupied_heating_setpoint", min: 5, max: 30 },
+    unoccupiedHeatingSetpoint: { topic: "unoccupied_heating_setpoint", min: 5, max: 30 },
+    16387: { topic: "current_heating_setpoint", min: 5, max: 30 }, // Eurotronic attribute 0x4003
+};
+
+module.exports = class OfficeValveAttributes {
+    constructor(zigbee, mqtt, state, publishEntityState, eventBus, settings, logger) {
+        this.mqtt = mqtt;
+        this.eventBus = eventBus;
+        this.logger = logger;
+        this.reportTimes = new Map();
+    }
+
+    start() {
+        this.startedAtMs = Date.now();
+        this.eventBus.onDeviceMessage(this, (event) => this.observe(event));
+        this.heartbeat();
+        this.timer = setInterval(() => this.heartbeat(), 60_000);
+    }
+
+    stop() {
+        clearInterval(this.timer);
+        this.eventBus.removeListeners(this);
+    }
+
+    heartbeat() {
+        const observedAtMs = Date.now();
+        for (const room of ROOMS.values()) {
+            this.publish("observer", { observedAtMs, startedAtMs: this.startedAtMs },
+                `valve-diagnostics/${room}/recovery`);
+        }
+    }
+
+    observe({ device, type, cluster, endpoint, data }) {
+        const room = ROOMS.get(device.name);
+        if (!room || device.zh.modelID !== "SPZB0001") return;
+        const observedAtMs = Date.now();
+        const base = `valve-diagnostics/${room}`;
+        const recovery = { observedAtMs, startedAtMs: this.startedAtMs };
+        this.publish("frame", recovery, `${base}/recovery`);
+        if (cluster !== "hvacThermostat" || endpoint?.ID !== 1) return;
+        if (type !== "attributeReport" && type !== "readResponse") return;
+
+        if (type === "attributeReport" && Object.keys(data ?? {}).length) {
+            this.publish("report", recovery, `${base}/recovery`);
+        }
+        const demand = data?.pIHeatingDemand;
+        if (type === "attributeReport" && Number.isInteger(demand) && demand >= 0 && demand <= 255) {
+            // Match the installed Eurotronic converter's byte-to-percent mapping.
+            const valuePct = Math.round(demand * 100 / 255);
+            this.publish("heating_demand", { valuePct, observedAtMs, kind: type },
+                base);
+        }
+        for (const [attribute, { topic, min, max }] of Object.entries(TEMPERATURE_FIELDS)) {
+            const rawValue = data?.[attribute];
+            if (!Number.isInteger(rawValue)) continue;
+            const valueC = rawValue / 100;
+            if (valueC < min || valueC > max) continue;
+            const key = `${base}/${topic}`;
+            if (type === "attributeReport") this.reportTimes.set(key, observedAtMs);
+            this.publish(topic, {
+                valueC, observedAtMs, kind: type,
+                reportObservedAtMs: this.reportTimes.get(key) ?? null,
+            }, base);
+        }
+    }
+
+    publish(field, reading, baseTopic) {
+        this.mqtt.publish(`${baseTopic}/${field}`, JSON.stringify(reading), { retain: true })
+            .catch((error) => this.logger.warning(`Eurotronic valve diagnostics: ${error.message}`));
+    }
+};

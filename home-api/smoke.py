@@ -117,13 +117,16 @@ def main(directory):
         device.loop_start()
         light_topic = config["light"]["topic"]
         heat_topic = config["heating"]["topic"]
-        bedroom_topic = next(room["topic"] for room in config["heating_rooms"] if room["id"] == "bedroom")
+        bedroom_config = next(room for room in config["heating_rooms"] if room["id"] == "bedroom")
+        bedroom_topic = bedroom_config["topic"]
+        bedroom_target = "lzig/valve-diagnostics/bedroom/current_heating_setpoint"
+        heat_target = "lzig/valve-diagnostics/livingroom/current_heating_setpoint"
         device.subscribe([(topic, 0) for topic in (
             light_topic + "/set", heat_topic + "/set", bedroom_topic + "/get", bedroom_topic + "/set",
         )])
         assert subscribed.wait(5)
         for topic, data in ((light_topic, {"state": "OFF"}),
-                            (heat_topic, {"occupied_heating_setpoint": 20}),
+                            (heat_target, {"valueC": 20, "observedAtMs": int(time.time() * 1000), "kind": "attributeReport"}),
                             (config["heating"]["ambient_topic"], {"temperature": 18.5})):
             device.publish(topic, json.dumps(data), qos=1).wait_for_publish(2)
         wait_for(lambda: read("/state")["heating"]["writable"])
@@ -143,18 +146,28 @@ def main(directory):
             assert read("/commands/" + command["requestId"])["status"] == "confirmed"
         heat_command = {"requestId": str(uuid4()), "entityId": "livingroom", "value": 21}
         assert read("/commands", heat_command)["status"] == "pending"
-        assert writes.get(timeout=5) == (heat_topic + "/set", {"occupied_heating_setpoint": 21})
-        device.publish(heat_topic, '{"occupied_heating_setpoint":21}', qos=1).wait_for_publish(2)
+        assert writes.get(timeout=5) == (heat_topic + "/set", {"current_heating_setpoint": 21})
+        device.publish(heat_target, json.dumps({
+            "valueC": 21, "observedAtMs": int(time.time() * 1000), "kind": "attributeReport",
+        }), qos=1).wait_for_publish(2)
         wait_for(lambda: read("/commands/" + heat_command["requestId"])["status"] == "confirmed")
         assert read("/state")["light"]["on"]["value"] is True
         previous_handler = device.on_message
 
         def simulated_feedback(client, userdata, message):
             previous_handler(client, userdata, message)
-            if message.topic in (light_topic + "/set", bedroom_topic + "/set"):
-                client.publish(message.topic.removesuffix("/set"), message.payload, qos=1)
+            if message.topic == light_topic + "/set":
+                client.publish(light_topic, message.payload, qos=1)
             if message.topic == bedroom_topic + "/get":
-                client.publish(bedroom_topic, '{"occupied_heating_setpoint":19,"system_mode":"off"}', qos=1)
+                client.publish(bedroom_topic, '{"occupied_heating_setpoint":21,"system_mode":"auto"}', qos=1)
+                client.publish(bedroom_target, json.dumps({
+                    "valueC": 18, "observedAtMs": int(time.time() * 1000), "kind": "readResponse",
+                }), qos=1)
+            if message.topic == bedroom_topic + "/set":
+                client.publish(bedroom_target, json.dumps({
+                    "valueC": json.loads(message.payload)["current_heating_setpoint"],
+                    "observedAtMs": int(time.time() * 1000), "kind": "attributeReport",
+                }), qos=1)
 
         device.on_message = simulated_feedback
         lighting = {"scope": "room", "id": "bedroom", "field": "on", "value": False}
@@ -170,10 +183,10 @@ def main(directory):
         assert read("/heating/commands", adjustment) == {
             "results": [{"id": "bedroom", "status": "confirmed"}],
         }
-        assert writes.get(timeout=5) == (bedroom_topic + "/get", {"occupied_heating_setpoint": ""})
-        assert writes.get(timeout=5) == (bedroom_topic + "/set", {"occupied_heating_setpoint": 20.5})
+        assert writes.get(timeout=5) == (bedroom_topic + "/get", {"current_heating_setpoint": ""})
+        assert writes.get(timeout=5) == (bedroom_topic + "/set", {"current_heating_setpoint": 20.5})
         bedroom = next(room for room in read("/state")["heatingRooms"] if room["id"] == "bedroom")
-        assert bedroom["targetC"]["value"] == 20.5 and bedroom["mode"]["value"] == "off"
+        assert bedroom["targetC"]["value"] == 20.5 and bedroom["mode"]["value"] == "auto"
         print("Isolated MQTT, lighting and heating HTTP, and two-client SSE smoke passed")
     finally:
         device.disconnect()

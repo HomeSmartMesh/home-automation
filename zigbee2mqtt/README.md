@@ -30,6 +30,29 @@ cd /home/wass/raspi/zigbee2mqtt
 ./z2m check
 ```
 
+## Thermostat extensions on Silent
+
+Keep extension source and its test in this folder. Run the tests from the checkout before transferring the reviewed source to Silent.
+
+```bash
+node --test zigbee2mqtt/living_valve_telemetry.test.cjs zigbee2mqtt/office_valve_attributes.test.cjs
+```
+
+From the Home Automation checkout on Silent, use the Home API runtime Python with Paho MQTT 2. Run the deployment tool against Silent's loopback broker.
+
+```bash
+python="$HOME/.local/share/home-automation-api/runtime/.venv/bin/python"
+"$python" zigbee2mqtt/deploy_z2m_extension.py install zigbee2mqtt/office_valve_attributes.js
+```
+
+The script uses the Zigbee2MQTT MQTT extension manager and verifies the returned extension registry. Running it with the same source is a no-op. Use `install --replace <file>` for a reviewed upgrade, and keep the previous source available for rollback. To unload an extension, run `remove <filename.js>` with the same script. Zigbee2MQTT retains the installed source under `/opt/zigbee2mqtt/data/extension/` and loads it after a restart. No restart is required for install or removal through the extension manager.
+
+The extension named `office_valve_attributes.js` observes the five installed Eurotronic SPZB0001 valves. For each room it publishes an observer heartbeat, latest inbound frame and last unsolicited thermostat report under `lzig/valve-diagnostics/<room-id>/recovery/`. The separate Living Room cadence extension still owns the original Living Room heartbeat, frame and report topics.
+
+The shared extension publishes independently timestamped temperature and setpoints, and publishes unsolicited valve opening on `lzig/valve-diagnostics/<room-id>/heating_demand` with `valuePct`, `observedAtMs`, and `kind: "attributeReport"`. These values appear as valves send the attributes. After updating the extension with `install --replace`, verify the five `recovery/observer` topics, then run `sh home-api/user/update-lighting.sh --refresh`. Verify the recovery status endpoint for each room. Loading the observer does not send valve commands.
+
+For rollback, reinstall the previous extension source with `--replace` and restore the matching Home API runtime and configuration from the refresh backup. Silent's shared Eurotronic target policy and recovery actions depend on this extension. Restore a matching previous API and observer before rolling back both components. Retained diagnostic readings remain visible to subscribers until superseded or removed.
+
 ## Quick checks (what firmware is running?)
 
 From the server:

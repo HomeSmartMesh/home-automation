@@ -1,9 +1,11 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
-from socket_history import HOUR, power_trend, total_energy
+from lighting import Lighting
+from socket_history import DAY, HOUR, energy_edges, energy_history, power_trend, total_energy
 from state import HomeState, RequestError
 
 
@@ -26,6 +28,61 @@ class SocketMonitorsTest(unittest.TestCase):
         changed = {**calm, end - 2 * HOUR: 900, end - 4 * HOUR: 300}
         self.assertEqual(power_trend(changed, end)[-5:], [300, None, 900, 12, 12])
 
+    def test_energy_bars_reconcile_and_preserve_missing_zero_and_partial_buckets(self):
+        end = int(datetime(2026, 12, 11, 10, tzinfo=timezone.utc).timestamp())
+        daily = energy_edges(end, "30d")
+        self.assertEqual(len(daily), 31)
+        self.assertEqual(daily[-1], end // DAY * DAY)
+        annual = energy_edges(end, "365d")
+        self.assertEqual(annual[0], end - 365 * DAY)
+        self.assertEqual(annual[-1], end)
+        self.assertEqual(len(annual), 14)
+
+        edge = 24 * HOUR
+        total, bars = energy_history({
+            **{stamp: 10 for stamp in range(0, edge, HOUR)},
+            edge + HOUR: 12,
+        }, [0, edge, 2 * edge, 3 * edge], "kwh", "30d")
+        self.assertEqual(total, {"kWh": 2.0, "partial": True})
+        self.assertEqual([bar["kWh"] for bar in bars], [1.0, 1.0, None])
+        _, flat = energy_history({0: 42, HOUR: 42}, [0, HOUR, 2 * HOUR], "kwh", "30d")
+        self.assertEqual([bar["kWh"] for bar in flat], [0.0, None])
+        _, edge_bars = energy_history({stamp: 5 for stamp in range(annual[-1] - 12 * HOUR, end + HOUR, HOUR)},
+                                     annual, "kwh", "365d")
+        self.assertTrue(edge_bars[0]["partial"] and edge_bars[-1]["partial"])
+
+    def test_socket_commands_require_allowlist_and_live_state(self):
+        with tempfile.TemporaryDirectory() as work:
+            config = json.loads(Path(__file__).with_name("config.silent.json").read_text())
+            config["allow_lighting_writes"] = True
+            sent = []
+
+            def publish(topic, payload):
+                sent.append((topic, payload))
+                state.observe(topic.removesuffix("/set"), payload, False)
+                return True
+
+            state = HomeState(config, Path(work) / "state.db", publish)
+            try:
+                state.lighting = Lighting(state, None)
+                state.broker_status(True)
+                allowed = {meter["id"] for meter in state.snapshot()["socketMeters"] if meter["controllable"]}
+                self.assertEqual(allowed, {"sonos-front", "sonos-rear", "wifi-mesh", "office-lifx", "poster"})
+                for entity in {"tv", "routers-servers", "pc", "dishwasher", "microwave", "washing-machine", "dryer"}:
+                    with self.assertRaises(RequestError) as rejected:
+                        state.lighting.submit_socket({"id": entity, "on": False})
+                    self.assertEqual(rejected.exception.status, 403)
+                with self.assertRaises(RequestError) as unavailable:
+                    state.lighting.submit_socket({"id": "sonos-front", "on": True})
+                self.assertEqual(unavailable.exception.status, 409)
+                self.assertEqual(sent, [])
+                state.observe("lzig/sonos front socket", {"state": "OFF"}, False)
+                result = state.lighting.submit_socket({"id": "sonos-front", "on": True})
+                self.assertEqual(result["results"], [{"id": "sonos-front", "status": "confirmed"}])
+                self.assertEqual(sent, [("lzig/sonos front socket/set", {"state": "ON"})])
+            finally:
+                state.db.close()
+
     def test_monitoring_reads_distinct_sources_without_exposing_relay_controls(self):
         with tempfile.TemporaryDirectory() as work:
             config = json.loads(Path(__file__).with_name("config.silent.json").read_text())
@@ -40,7 +97,7 @@ class SocketMonitorsTest(unittest.TestCase):
                 self.assertEqual(meters["dishwasher"]["powerW"]["value"], 24.7)
                 self.assertEqual(meters["microwave"]["relayStatus"]["value"], "overpower")
                 self.assertFalse(meters["microwave"]["relayStatus"]["fresh"])
-                self.assertFalse(meters["fridge"]["configured"])
+                self.assertTrue({"fridge", "freezer"}.isdisjoint(meters))
                 with self.assertRaises(RequestError):
                     state.submit("test", {"requestId": "c1b65adb-9bb4-4815-9121-41c8290595aa",
                                           "entityId": "washing-machine", "value": False})

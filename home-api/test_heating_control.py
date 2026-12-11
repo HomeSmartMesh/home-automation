@@ -16,7 +16,8 @@ class HeatingControlTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.published = []
-        self.responding = {room["topic"] for room in [config["heating"], *config["heating_rooms"]]}
+        self.rooms = {room["topic"]: room for room in [config["heating"], *config["heating_rooms"]]}
+        self.responding = set(self.rooms)
         self.state = HomeState(config, Path(directory.name) / "state.db", self.publish)
         self.addCleanup(self.state.db.close)
         self.state.broker_status(True)
@@ -26,23 +27,31 @@ class HeatingControlTest(unittest.TestCase):
         self.published.append((topic, payload))
         device, action = topic.rsplit("/", 1)
         if device in self.responding:
+            attribute = self.state.setpoint_property(self.rooms[device])
             if action == "get":
-                self.state.observe(device, {"occupied_heating_setpoint": 19, "system_mode": "off"}, False)
-            else:
-                self.state.observe(device, payload, False)
+                mode = "auto" if attribute == "current_heating_setpoint" else "off"
+                payload = {attribute: 19, "system_mode": mode}
+            self.state.observe(device, payload, False)
+            if base := self.state.valve_diagnostics_topic(self.rooms[device]):
+                self.state.observe(f"{base}/{attribute}", {
+                    "valueC": payload[attribute],
+                    "observedAtMs": int(self.state.clock() * 1000),
+                    "kind": "readResponse" if action == "get" else "attributeReport",
+                }, False)
         return True
 
-    def test_room_refreshes_before_writing_and_keeps_window_mode(self):
+    def test_bedroom_refreshes_and_writes_the_display_target_without_changing_mode(self):
         command = {"scope": "room", "requestId": str(uuid4()), "id": "bedroom", "valueC": 20.5}
         expected = {"results": [{"id": "bedroom", "status": "confirmed"}]}
         self.assertEqual(self.control.submit("test", command), expected)
         self.assertEqual(self.control.submit("test", command), expected)
         self.assertEqual(self.published, [
-            ("lzig/bedroom heat/get", {"occupied_heating_setpoint": ""}),
-            ("lzig/bedroom heat/set", {"occupied_heating_setpoint": 20.5}),
+            ("lzig/bedroom heat/get", {"current_heating_setpoint": ""}),
+            ("lzig/bedroom heat/set", {"current_heating_setpoint": 20.5}),
         ])
         room = self.state.room_snapshot(self.state.heating_by_id["bedroom"])
-        self.assertEqual(room["mode"]["value"], "off")
+        self.assertEqual(room["mode"]["value"], "auto")
+        self.assertEqual(room["targetC"]["value"], 20.5)
 
     def test_away_uses_server_value_and_reports_an_unavailable_thermostat(self):
         self.responding.remove("lzig/bathroom heat")
@@ -54,19 +63,20 @@ class HeatingControlTest(unittest.TestCase):
         self.assertEqual(sum(status == "confirmed" for status in statuses.values()), 4)
         writes = [(topic, payload) for topic, payload in self.published if topic.endswith("/set")]
         self.assertEqual(len(writes), 4)
-        self.assertTrue(all(payload == {"occupied_heating_setpoint": 12} for _, payload in writes))
+        for topic, payload in writes:
+            self.assertEqual(payload, {"current_heating_setpoint": 12})
 
     def test_device_feedback_in_the_command_second_confirms_the_write(self):
         self.state.clock = lambda: 100.75
-        self.state.observe("lzig/living heat", {"occupied_heating_setpoint": 19,
-                                               "last_seen": "1970-01-01T00:01:39Z"}, False)
+        topic = "lzig/valve-diagnostics/livingroom/current_heating_setpoint"
+        self.state.observe(topic, {"valueC": 19, "observedAtMs": 99_500, "kind": "attributeReport"}, False)
         self.state.publish = lambda topic, payload: True
         command = {"requestId": str(uuid4()), "entityId": "livingroom", "value": 20}
         receipt = self.state.submit("test", command, dedicated_heating=True)
         self.assertEqual(receipt["status"], "pending")
         # The previous device report fell in second 99, the new one in second 100.
-        self.state.observe("lzig/living heat", {"occupied_heating_setpoint": 20,
-                                               "last_seen": "1970-01-01T00:01:40Z"}, False)
+        self.state.clock = lambda: 100.9
+        self.state.observe(topic, {"valueC": 20, "observedAtMs": 100_800, "kind": "attributeReport"}, False)
         self.assertEqual(self.state.command("test", command["requestId"])["status"], "confirmed")
 
     def test_invalid_controls_do_not_contact_devices(self):

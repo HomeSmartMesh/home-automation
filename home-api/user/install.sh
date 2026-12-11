@@ -14,7 +14,7 @@ install -d -m 700 "$runtime" "$config"
 install -d "$units"
 python3 -m venv "$runtime/.venv"
 "$runtime/.venv/bin/python" -m pip install --no-index --find-links "$2" -r "$source_dir/requirements.txt"
-install -m 644 "$source_dir/server.py" "$source_dir/state.py" "$source_dir/hue_read.py" "$source_dir/lighting.py" "$source_dir/zigbee_health.py" "$source_dir/heating_control.py" "$source_dir/socket_history.py" "$runtime/"
+install -m 644 "$source_dir/server.py" "$source_dir/state.py" "$source_dir/hue_read.py" "$source_dir/lighting.py" "$source_dir/zigbee_health.py" "$source_dir/heating_control.py" "$source_dir/socket_history.py" "$source_dir/battery_monitor.py" "$source_dir/battery-inventory.yaml" "$runtime/"
 install -m 755 "$1" "$runtime/caddy"
 if [ ! -e "$config/config.json" ]; then
     install -m 600 "$source_dir/config.silent.json" "$config/config.json"

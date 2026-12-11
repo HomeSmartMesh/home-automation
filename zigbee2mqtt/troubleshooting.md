@@ -76,6 +76,19 @@ Important detail:
 
 ## The tools we used
 
+### Read-only valve report sample
+
+From the Home Automation checkout, point the collector at one Zigbee2MQTT run directory:
+
+```bash
+python3 zigbee2mqtt/valve_reports.py --device "living heat" \
+  --log-dir /opt/zigbee2mqtt/data/log/<run-directory>
+```
+
+The output separates the latest decoded Zigbee frame from actual thermostat attribute reports. It includes the capture's last received frame across devices, the report count and gaps within that capture. Check this coverage before drawing conclusions about silence. A log that stopped rotating or an inactive log source cannot show whether a valve is reachable now. The collector does not publish to MQTT.
+
+The operator reconfigure helper waits for its own bridge response using a unique MQTT transaction ID. An accepted response is one step in recovery. Verify that spontaneous thermostat reports resume afterward.
+
 ### 1) Zigbee2MQTT system logs
 
 Follow Zigbee2MQTT:

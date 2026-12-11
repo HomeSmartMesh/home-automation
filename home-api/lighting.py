@@ -15,6 +15,8 @@ class Lighting:
         self.writes = state.config.get("allow_lighting_writes") is True
         self.control = threading.Lock()
         self.outlets = {item["id"]: item for item in (state.light, *state.outlets)}
+        self.socket_outlets = {item["id"]: item for item in state.socket_monitors
+                               if item.get("controllable") is True and item.get("topic")}
 
     def room_snapshot(self, snapshot):
         hue = {f"hue:{item['id']}": item for item in snapshot["hue"]["lights"]}
@@ -80,12 +82,28 @@ class Lighting:
         finally:
             self.control.release()
 
-    def apply(self, targets, field, value):
+    def submit_socket(self, body):
+        if not isinstance(body, dict) or not isinstance(body.get("id"), str) or type(body.get("on")) is not bool:
+            raise RequestError(400, "Expected a socket ID and on as a Boolean")
+        entity = body["id"]
+        if entity not in self.socket_outlets:
+            raise RequestError(403, "Socket is read-only or unknown")
+        if not self.control.acquire(blocking=False):
+            raise RequestError(409, "Another relay command is in progress")
+        try:
+            socket = next(meter for meter in self.state.snapshot()["socketMeters"] if meter["id"] == entity)
+            if not socket["writable"]:
+                raise RequestError(409, "Socket control is unavailable")
+            return self.apply([socket], "on", body["on"], socket_command=True)
+        finally:
+            self.control.release()
+
+    def apply(self, targets, field, value, socket_command=False):
         # Hue restores its previous level on a plain ON, including a barely visible
         # setting left by the existing wall-switch fade or DIM action.
         commands = {
             light["id"]: ("brightness", 50)
-            if field == "on" and value and light["dimmable"]
+            if field == "on" and value and light.get("dimmable")
             and (light.get("brightness") or {}).get("value") == 1
             else (field, value)
             for light in targets
@@ -97,7 +115,7 @@ class Lighting:
                 return "unavailable"
             if entity.startswith("hue:"):
                 return "pending" if self.hue and self.hue.set_light(entity[4:], *commands[entity]) else "failed"
-            outlet = self.outlets[entity]
+            outlet = (self.socket_outlets if socket_command else self.outlets)[entity]
             accepted = self.state.publish(outlet["topic"] + "/set", {"state": "ON" if value else "OFF"})
             return "pending" if accepted else "failed"
 
@@ -111,11 +129,13 @@ class Lighting:
                                 for entity, status in results.items()):
                 self.hue.refresh()
             with self.state.changed:
-                for room in self.state.snapshot()["lightingRooms"]:
-                    for light in room["lights"]:
-                        entity = light["id"]
-                        if results.get(entity) == "pending" and self.matches(light, *commands[entity], started):
-                            results[entity] = "confirmed"
+                snapshot = self.state.snapshot()
+                readings = (snapshot["socketMeters"] if socket_command else
+                            (light for room in snapshot["lightingRooms"] for light in room["lights"]))
+                for light in readings:
+                    entity = light["id"]
+                    if results.get(entity) == "pending" and self.matches(light, *commands[entity], started):
+                        results[entity] = "confirmed"
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or "pending" not in results.values():
                     break

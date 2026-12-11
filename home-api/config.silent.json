@@ -15,7 +15,6 @@
     "id": "livingroom",
     "topic": "lzig/living heat",
     "ambient_topic": "lzig/living weather",
-    "setpoint_property": "occupied_heating_setpoint",
     "min_c": 5,
     "max_c": 27,
     "step_c": 1,
@@ -66,6 +65,7 @@
       "fresh_seconds": 900
     }
   ],
+  "heating_target_source": "eurotronic_display",
   "heating_rooms": [
     {
       "id": "bedroom",
@@ -319,6 +319,13 @@
     }
   ],
   "zigbee_base_topic": "lzig",
+  "valve_recovery_rooms": {
+    "livingroom": "living heat",
+    "bedroom": "bedroom heat",
+    "kitchen": "kitchen heat",
+    "bathroom": "bathroom heat",
+    "office": "office heat"
+  },
   "allow_heating_writes": false,
   "heating_away_c": 12,
   "socket_monitors": [
@@ -359,16 +366,6 @@
       "energy_unit": "wmin"
     },
     {
-      "id": "fridge",
-      "name": "Fridge",
-      "room": "Kitchen"
-    },
-    {
-      "id": "freezer",
-      "name": "Freezer",
-      "room": "Kitchen"
-    },
-    {
       "id": "tv",
       "name": "TV",
       "room": "Living room",
@@ -381,6 +378,7 @@
       "id": "sonos-front",
       "name": "Sonos Front",
       "room": "Living room",
+      "controllable": true,
       "topic": "lzig/sonos front socket",
       "history_group": "lzig",
       "history_name": "sonos front socket",
@@ -390,6 +388,7 @@
       "id": "sonos-rear",
       "name": "Sonos Rear",
       "room": "Living room",
+      "controllable": true,
       "topic": "lzig/sonos rear socket",
       "history_group": "lzig",
       "history_name": "sonos rear socket",
@@ -399,6 +398,7 @@
       "id": "wifi-mesh",
       "name": "Wi-Fi mesh",
       "room": "Living room",
+      "controllable": true,
       "topic": "lzig/wifi mesh socket",
       "history_group": "lzig",
       "history_name": "wifi mesh socket",
@@ -426,6 +426,7 @@
       "id": "office-lifx",
       "name": "LIFX lamp",
       "room": "Office",
+      "controllable": true,
       "topic": "lzig/lifx socket",
       "history_group": "lzig",
       "history_name": "lifx socket",
@@ -435,9 +436,19 @@
       "id": "poster",
       "name": "Poster Light",
       "room": "Bedroom",
+      "controllable": true,
       "topic": "lzig/poster socket",
       "history_group": "lzig",
       "history_name": "poster socket",
+      "energy_unit": "kwh"
+    },
+    {
+      "id": "entrance",
+      "name": "Entrance socket",
+      "room": "Hallway",
+      "topic": "lzig/entrance socket",
+      "history_group": "lzig",
+      "history_name": "entrance socket",
       "energy_unit": "kwh"
     }
   ],

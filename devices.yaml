@@ -93,8 +93,6 @@ rooms:
   - sensortag01
   - sensortag04
   kitchen:
-  - shelly fridge
-  - shelly freezer
   - shelly micro wave
   - shelly dish washer
   bathroom:

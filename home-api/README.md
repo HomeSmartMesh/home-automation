@@ -33,20 +33,30 @@ If a future rollout sets `HOME_API_WRITE_TOKEN`, command requests must carry `Au
 
 Silent runs `home-automation-api.service` and `home-console-https.service` as systemd user services. The API remains on loopback. Caddy 2.11.9 serves `https://10.0.0.91:8443/api/home/v1/` only on the home subnet and renews its internal TLS certificate. The existing HTTP web services keep their listeners.
 
-Verify the Caddy Linux binary against the [official release checksums](https://github.com/caddyserver/caddy/releases/tag/v2.11.9). Download the pinned Paho wheel from `requirements.txt`, then run `sh user/install.sh /path/to/verified/caddy /path/to/wheels` with the Silent user's systemd manager available. Existing live configuration and CA storage are preserved on reruns. The API defaults to read-only. Plan IP changes with the router's DHCP reservation.
+Verify the Caddy Linux binary against the [official release checksums](https://github.com/caddyserver/caddy/releases/tag/v2.11.9). Download the pinned dependency wheels from `requirements.txt`, then run `sh user/install.sh /path/to/verified/caddy /path/to/wheels` with the Silent user's systemd manager available. Existing live configuration and CA storage are preserved on reruns. The API defaults to read-only. Plan IP changes with the router's DHCP reservation.
 
 For Android, copy only the public root from `~/.local/share/home-console-ingress/caddy/pki/authorities/local/root.crt` and package it with the app for the scoped Silent host. Keep Caddy's CA data directory protected and persistent. The [Home Console build instructions](https://github.com/HomeSmartMesh/home-console/tree/main/android) describe generating those resources.
 
-The five configured room reports are returned in `heatingRooms`. The legacy `heating` object still addresses the living room for existing clients. Room controls and presets are exposed separately from the legacy command path. Add new room mappings through `heating_rooms` in the deployment config.
+The five configured room reports are returned in `heatingRooms`. Each includes a `humidityPct` reading with a value from 0 to 100 and the usual observation metadata. Humidity comes from the same `ambient_topic` as room temperature and can update independently. If a gateway combines cached fields in one payload, its `last_seen` describes device activity and may be newer than an individual sensor measurement. The legacy `heating` object still addresses the living room for existing clients. Room controls and presets are exposed separately from the legacy command path. Add new room mappings through `heating_rooms` in the deployment config.
+
+Silent sets `heating_target_source` to `eurotronic_display` for all its Eurotronic rooms. The API derives each room's per-attribute Zigbee2MQTT topic from its room ID and uses the independently timestamped `current_heating_setpoint` for `targetC`, `effectiveTargetC`, commands and confirmation. A room with no independently observed target shows a missing target. The occupied setpoint stays in Zigbee diagnostics. The API uses the same per-attribute feed for the valve's thermometer. Install and verify the extension before deploying this configuration. [Thermostat extension deployment](../zigbee2mqtt/README.md#thermostat-extensions-on-silent)
+
+Each heating room also exposes `valveDemandPct`. It comes from an unsolicited Eurotronic `pIHeatingDemand` observation on `<zigbee_base_topic>/valve-diagnostics/<room-id>/heating_demand`. It represents the valve's requested opening from 0 to 100%. An unknown value remains null. Other thermostat attributes cannot refresh this reading's timestamp.
 
 The Hue reader uses the existing paired bridge credential from the path in `HOME_API_HUE_PAIRING_FILE` and bridge IP in `HOME_API_HUE_BRIDGE`. The API talks to the paired bridge directly for app commands. The existing worker continues handling wall switches and their automation. Device metadata uses a valid gateway `last_seen` timestamp when available, otherwise a live reception time or unknown time on a retained-only reading. Hue shows bridge check time rather than a device timestamp.
+
+## Batteries
+
+`GET /api/home/v1/batteries` returns the configured battery devices, room order, replacement metadata, last contact and separate percentage and voltage observations. Missing readings are null. Zigbee payloads can repeat cached fields, so battery timestamps mark when the API first observed that value. Hue battery timestamps record when the API first saw that bridge value. Hue device contact uses the accessory event timestamp. Devices are marked recent for up to seven days while their transport reports connectivity.
+
+Maintain installation metadata in `battery-inventory.yaml`. The Silent runtime uses a copy beside `config.json` if present, or the inventory packaged with the service. When refreshing an existing runtime, install the pinned PyYAML dependency from your verified wheel directory into the service venv before running `user/update-lighting.sh --refresh`.
 
 ## Commissioning and rollback
 
 1. Install the service with writes disabled and verify `GET /healthz` locally. Compare `GET /api/home/v1/state` via LAN HTTPS with the current web view. Once the service sees live observations, confirm the light and heater mappings and ambient values. A retained packet alone does not establish freshness.
 2. Verify `GET /api/home/v1/health` through HTTPS ingress. HTTP 200 confirms API reachability, and `brokerConnected` reports broker status separately. Verify two `GET /api/home/v1/events` streams. Each starts with a complete snapshot and receives independently updated snapshots. Check browser HTTPS and phone DNS and certificate trust.
 3. Before enabling writes, start the migrated web app with `HOME_AUTOMATION_SHARED=1`. Its legacy handlers now reject writes for these two controls. Verify that other controls still use their existing paths.
-4. Verify the thermostat's window behavior before the first setpoint test. The live SPZB0001 definition exposes `occupied_heating_setpoint` at 5–30 °C and 0.5 °C increments. This installation keeps the existing web UI's 5–27 °C limits and whole-degree increments. It sets only the occupied target and leaves `heat_cut.service` in charge of window behavior.
+4. Verify the thermostat's window behavior before the first setpoint test. The live SPZB0001 definition exposes `current_heating_setpoint` at 5–30 °C and 0.5 °C increments. This installation keeps the existing web UI's 5–27 °C limits and whole-degree increments. It sets the valve display target and leaves `heat_cut.service` in charge of window behavior.
 5. Once commissioning confirms the targets, set `allow_writes` to true and restart the API. Test one command at a time. Stop Astro briefly and verify direct API access through the proxy. Reopening either client starts from a complete snapshot.
 6. To roll back, disable API writes and restart the API before reverting the web flag. Save logs and the SQLite database for diagnosis.
 
@@ -70,16 +80,30 @@ GET /api/home/v1/state includes controls and presets for each configured room an
 
 POST /api/home/v1/heating/commands accepts a requestId UUID and either scope room with an id and valueC, or scope away. The server validates each room and uses the configured Away target for the house command. The new route uses half-degree increments within the commissioned 5–27 °C range. It returns a result for each requested room and uses the existing SQLite command records for deduplication and confirmation.
 
-Stale thermostats receive a read request before any write. Silent only writes the occupied setpoint and keeps heat_cut.service in charge of system mode and window behavior. Bathroom participates in Away and has manual controls, with no room presets. A room that cannot provide a live target is reported as unavailable. Unconfirmed commands are never replayed automatically.
+Stale thermostats receive a read request before any write. All five configured Eurotronic rooms write the current setpoint. The API blocks those writes when the valve reports Off. The `heat_cut.service` owns the window interlock and system mode. Bathroom participates in Away and has manual controls, with no room presets. A room that cannot provide a live target is reported as unavailable. Unconfirmed commands are never replayed automatically.
 
 Run sh user/update-lighting.sh --enable-heating to update an existing user deployment and enable the dedicated heating route. Use --disable-heating to turn it off. Either flag preserves the existing lighting and legacy write settings. Fresh deployments default to controls off. The optional bearer gate applies to this route as well.
 
 
+## Valve reporting recovery
+
+`GET /api/home/v1/heating/recovery/<room-id>` returns observer and Zigbee health, the last actual valve frame, spontaneous thermostat report and demand report, and the independently read valve display target. The `valve_recovery_rooms` mapping enables recovery for Living room, Bedroom, Kitchen, Bathroom and Office on Silent and resolves each room to its server-side Zigbee2MQTT device identity. Install the updated Zigbee2MQTT extension before running the API refresh. The refresh reads this mapping from the deployment template and preserves the current write permissions.
+
+The POST route accepts `{"id":"bedroom","action":"check"}` for one read of the valve's current setpoint. It waits for the observer to see an actual read response and rate-limits checks to once every 30 seconds. A successful read can make the manual reconfigure action available if valve demand is still missing.
+
+`POST /api/home/v1/heating/recovery` with `{"id":"bedroom"}` is the popup's manual action. It uses the existing write authorization and heating-write gate. A healthy coordinator, active observer, live valve frame within two minutes, and missing or overdue demand are required. The server serializes it against heating commands and rate-limits it per room to once every five minutes. It waits up to 16 seconds for the matching non-retained MQTT configure response. An acknowledged request waits for the next unsolicited demand report before reporting recovery. Setpoints, mode and joining remain under their existing owners.
+
 ## Read-only power meters
 
-Socket rows are declared in config.silent.json under socket_monitors. GET /api/home/v1/state publishes their room, watts, relay observations and observation metadata in socketMeters. These rows add no relay command route. Existing lighting controls still own lighting outlets.
+Socket rows are declared in config.silent.json under socket_monitors. GET /api/home/v1/state reports their room, watts, relay state, observation metadata, controllable capability, and current writable status.
 
-GET /api/home/v1/sockets/history uses the configured Influx database for the previous 24 hours and 30 days through the most recent full hour. It aggregates hourly peaks for the 24-hour chart and omits the line for steady readings. Missing buckets remain gaps. Energy uses increments from cumulative counters. Zigbee reports kWh and Shelly Gen 1 reports watt-minutes. Skip resets, implausible increments and gaps longer than three hours. Mark incomplete sums as partial and return no estimate when less than a quarter of the period is covered.
+POST /api/home/v1/sockets/commands takes a socket id and a Boolean on value. It uses the existing HTTP write authorization and relay write gate. Only a configured Zigbee socket explicitly marked controllable with a fresh relay observation is eligible. The response reports whether a subsequent device observation confirmed the change. The route shares the lighting command lock and leaves the lighting room and group inventory intact.
+
+GET /api/home/v1/sockets/history returns hourlyPeaksW, with 24 completed hourly buckets including steady loads. It includes the trailing 24-hour energy total and the total for the last 30 completed UTC days. The energyPeriods flag advertises per-socket energy bars.
+
+GET /api/home/v1/sockets/history?period=30d&id=pc returns a total and daily energyBars for the last 30 completed UTC days. The 365d period returns the total and bars for UTC calendar months intersecting the trailing 365 days. An edge month can be partial. Each bar includes a start timestamp, kWh, and partial flag. A null means no usable counter interval, and zero means measured zero. Totals and bars share the same validated counter increments. The API caches each socket and period independently.
+
+The history route uses the configured Influx database. The legacy trendW field omits the line for steady readings. Missing buckets remain gaps. Energy uses increments from cumulative counters. Zigbee reports kWh and Shelly Gen 1 reports watt-minutes. Skip resets, implausible increments and gaps longer than three hours. Mark incomplete sums as partial and return no estimate when less than a quarter of the period is covered.
 
 The history route needs a token scoped to read the mqtt bucket. Save it as influx-read-token beside the runtime config.json on Silent with owner-only permissions. An Influx administrator can provision it with user/provision-socket-history.py by passing the administrative credential in INFLUXDB_TOKEN. The script creates an independent reader and writes only the reader to the service config. Keep credentials outside Git. Live watt readings are independent of history access.
 
