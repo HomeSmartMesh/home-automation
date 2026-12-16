@@ -1,0 +1,14 @@
+[Unit]
+Description=Publish MQTT sensor observations to InfluxDB
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/influx-mqtt/current/py/influx
+ExecStart=%h/raspi/py/influx/venv/bin/python -u %h/.local/share/influx-mqtt/current/py/influx/influx_client.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

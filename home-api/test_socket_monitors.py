@@ -98,6 +98,14 @@ class SocketMonitorsTest(unittest.TestCase):
                 self.assertEqual(meters["microwave"]["relayStatus"]["value"], "overpower")
                 self.assertFalse(meters["microwave"]["relayStatus"]["fresh"])
                 self.assertTrue({"fridge", "freezer"}.isdisjoint(meters))
+                sense = meters["fridge-freezer"]
+                self.assertIs(sense["on"]["value"], True)
+                self.assertEqual(sense["on"]["timestampSource"], "configuration")
+                self.assertIsNone(sense["on"]["observedAt"])
+                self.assertFalse(sense["on"]["fresh"])
+                self.assertFalse(sense["controllable"])
+                self.assertFalse(sense["writable"])
+                self.assertIsNone(sense["powerW"]["value"])
                 with self.assertRaises(RequestError):
                     state.submit("test", {"requestId": "c1b65adb-9bb4-4815-9121-41c8290595aa",
                                           "entityId": "washing-machine", "value": False})

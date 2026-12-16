@@ -8,7 +8,6 @@
         "subscribe" :true,
         "subscriptions":[
             "lzig/#",
-            "thread_tags/#",
             "shellies/#",
             "esphome/#"
         ]

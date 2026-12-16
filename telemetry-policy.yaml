@@ -1,0 +1,199 @@
+# Silent telemetry collection and reporting policy.
+version: 1
+bucket: mqtt
+
+reporting_defaults:
+  maximum_interval_seconds: 3600
+  # Apply interval targets only to attributes with verified configurable reporting.
+  battery:
+    minimum_interval_seconds: 3600
+    maximum_interval_seconds: 7200
+    attribute: batteryPercentageRemaining
+    cluster: genPowerCfg
+  internal_device_temperature:
+    minimum_interval_seconds: 600
+    maximum_interval_seconds: 3600
+    store_in_influx: false
+
+socket_storage:
+  measurement: socket
+  # Keep the existing field names, series names and energy units for Home history.
+  power:
+    window_seconds: 30
+    aggregation: max
+    empty_window: omit
+  energy:
+    window_seconds: 60
+    aggregation: last
+    empty_window: omit
+    on_counter_reset: record_transition
+  # Relay transitions are separate events. The Fridge/Freezer is monitor-only.
+  relay_state:
+    store: on_change
+  omit_from_continuous_history: [current, voltage, linkquality, internal_device_temperature]
+  accept_retained_as_new_sample: false
+  accept_cached_field_as_new_sample: false
+
+socket_reporting_profiles:
+  zigbee_metering:
+    method: configure_reporting
+    endpoint: 1
+    preserve_reportable_change: true
+    rules:
+      - cluster: haElectricalMeasurement
+        attribute: activePower
+        minimum_interval_seconds: 30
+        maximum_interval_seconds: 3600
+      - cluster: seMetering
+        attribute: currentSummDelivered
+        minimum_interval_seconds: 60
+        maximum_interval_seconds: 3600
+      - cluster: haElectricalMeasurement
+        attribute: rmsCurrent
+        minimum_interval_seconds: 600
+        maximum_interval_seconds: 3600
+      - cluster: haElectricalMeasurement
+        attribute: rmsVoltage
+        minimum_interval_seconds: 600
+        maximum_interval_seconds: 3600
+    check: read_reporting_configuration_and_measure_inbound_gaps
+  zigbee_poll_30:
+    method: zigbee2mqtt_polling
+    measurement_poll_interval_seconds: 30
+    # Cumulative energy arrives from the plug's own reports, about every 3 minutes, not from the poll.
+    polled_fields: [power, current, voltage]
+    check: measure_electrical_read_responses_and_unsolicited_reports_separately
+  zigbee_report_and_poll:
+    method: configure_reporting_and_polling
+    reporting_profile: zigbee_metering
+    polling_profile: zigbee_poll_30
+    check: measure_both_sources_separately
+  zigbee_device_managed:
+    method: observe_device_reports
+    check: verify_the_device_specific_power_and_total_energy_reports
+  shelly_gen1:
+    method: configure_device_mqtt_period
+    mqtt_update_period_seconds: 30
+    check: read_mqtt_update_period_and_measure_power_and_energy_topics
+
+sockets:
+  washing-machine:
+    ieee: '0xa4c138f28ef03998'
+    mqtt_topic: lzig/washing machine socket
+    reporting: zigbee_poll_30
+  dryer:
+    ieee: '0xa4c13861d5eebaab'
+    mqtt_topic: lzig/dryer socket
+    reporting: zigbee_poll_30
+  dishwasher:
+    mac: '98:F4:AB:B8:5D:8C'
+    mqtt_topic_prefix: shellies/dishwasher/relay/0
+    history_name: shelly dish washer
+    reporting: shelly_gen1
+  fridge-freezer:
+    ieee: '0x901f09fffe32976f'
+    mqtt_topic: lzig/Fridge freezer sense
+    energy_source_field: total_energy
+    store_relay_state: false
+    reporting: zigbee_device_managed
+  microwave:
+    mac: '98:F4:AB:B8:62:70'
+    mqtt_topic_prefix: shellies/microwave/relay/0
+    history_name: shelly micro wave
+    reporting: shelly_gen1
+  tv:
+    ieee: '0xa4c1384cac03c4d4'
+    mqtt_topic: lzig/tv socket
+    reporting: zigbee_metering
+  sonos-front:
+    ieee: '0xa4c138ace79d4f0d'
+    mqtt_topic: lzig/sonos front socket
+    reporting: zigbee_metering
+  sonos-rear:
+    ieee: '0xa4c1380bba7bd294'
+    mqtt_topic: lzig/sonos rear socket
+    reporting: zigbee_poll_30
+  wifi-mesh:
+    ieee: '0xa4c1382c1c02a24d'
+    mqtt_topic: lzig/wifi mesh socket
+    reporting: zigbee_metering
+  routers-servers:
+    mac: '98:F4:AB:B8:5C:A1'
+    mqtt_topic_prefix: shellies/routers-servers/relay/0
+    history_name: shelly routers servers
+    reporting: shelly_gen1
+  pc:
+    ieee: '0x540f57fffe1667a2'
+    mqtt_topic: lzig/pc socket
+    reporting: zigbee_poll_30
+  office-lifx:
+    ieee: '0x540f57fffe19e9f3'
+    mqtt_topic: lzig/lifx socket
+    reporting: zigbee_poll_30
+  poster:
+    ieee: '0xcc86ecfffe4e9bc0'
+    mqtt_topic: lzig/poster socket
+    reporting: zigbee_report_and_poll
+  entrance:
+    ieee: '0xa4c138cbd86e46eb'
+    mqtt_topic: lzig/entrance socket
+    reporting: zigbee_metering
+
+health_field_contracts:
+  # Expected fields that Home Console Health compares with observed field ages.
+  # Socket fields come from socket_reporting_profiles. Other observed fields are listed without a contract.
+  # An empty entry is an expected field whose cadence the device manages.
+  # A field past attention_factor times its late limit is not updating and puts the device in Needs attention.
+  attention_factor: 3
+  models:
+    SNZB-02B:
+      temperature: {minimum_interval_seconds: 10, maximum_interval_seconds: 3600}
+      humidity: {minimum_interval_seconds: 10, maximum_interval_seconds: 3600}
+      battery: {}
+    SPZB0001:
+      local_temperature: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
+      pi_heating_demand: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
+      current_heating_setpoint: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
+      window_override: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
+    MCCGQ11LM:
+      contact: {on_change: true}
+      battery: {}
+
+event_storage:
+  contacts:
+    devices: registered_zigbee_contact_sensors
+    source: inbound_contact_observation
+    store: each_observation
+    fields: [closed]
+  buttons_and_switches:
+    devices: registered_zigbee_action_devices
+    source: inbound_action
+    store: each_gesture
+    fields: [action, endpoint]
+  heating_observations:
+    devices: registered_zigbee_thermostats
+    source: inbound_attribute_report_or_read_response
+    store: observed_fields_only
+    fields: [pi_heating_demand, current_heating_setpoint, local_temperature, window_override, trv_mode, valve_position]
+  heating_faults:
+    devices: registered_zigbee_thermostats
+    source: inbound_attribute_report_or_read_response
+    store: on_change
+    fields: [error_status]
+  heating_commands:
+    source: outbound_command
+    store: each_command
+    fields: [requested_target, requested_window_override, requested_mode, origin, trigger]
+  heating_temperature_context:
+    existing_mqtt_topics: [lzig/living weather, lzig/living heater weather]
+
+verification:
+  baseline_window_hours: 24
+  compare: [inbound_attribute_counts, observed_gap_seconds, accepted_influx_field_counts, history_coverage]
+  history_checks: [socket_hourly_power_peaks, cumulative_energy_and_counter_resets, pc_shutdown_observations, relay_transitions]
+
+reconciliation:
+  interval_seconds: 3600
+  # New models require a matching definition and a saved rule or exposed polling option.
+  metering_models: [TS011F_plug_1, NAS-WR01B, TS0121_plug]
+  polling_models: [TS011F_plug_3, TS0121_plug]

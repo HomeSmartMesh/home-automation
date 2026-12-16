@@ -2,18 +2,28 @@ import argparse
 import hmac
 import json
 import os
+import threading
 import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import paho.mqtt.client as mqtt
+import yaml
 
+from battery_changes import BatteryChanges
+from battery_detection import BatteryDetection
 from battery_monitor import BatteryMonitor
+from device_health import DeviceHealth
+from radiator_health import RadiatorHealth
 from heating_control import HeatingControl, ValveRecovery
 from hue_read import HueReader
 from lighting import Lighting
+from retro_light import RetroLight
+from outdoor_weather import OutdoorWeather
 from socket_history import LONG_PERIODS, SocketHistory
+from room_history import RoomHistory
+from service_health import ServiceHealth
 from state import HomeState, RequestError
 from zigbee_health import ZigbeeHealth
 
@@ -96,8 +106,24 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(200, {"brokerConnected": state.broker_connected()})
             elif method == "GET" and path == PREFIX + "/state":
                 self.json_response(200, state.snapshot(principal))
+            elif method == "GET" and path == PREFIX + "/device-health":
+                snapshot = self.server.device_health.snapshot(state.broker_connected(), state.zigbee_healthy)
+                self.json_response(200, self.server.radiators.attach(snapshot))
+            elif method == "GET" and path == PREFIX + "/services":
+                if self.server.service_health is None:
+                    raise RequestError(404, "Service diagnostics are disabled")
+                self.json_response(200, self.server.service_health.snapshot())
             elif method == "GET" and path == PREFIX + "/batteries":
-                self.json_response(200, self.server.batteries.snapshot(self.server.battery_hue))
+                snapshot = self.server.batteries.snapshot(self.server.battery_hue)
+                presets, changes = self.server.battery_changes.snapshot()
+                for device in snapshot["devices"]:
+                    device["changes"] = changes.get((device["transport"], device["id"]), [])
+                self.json_response(200, {**snapshot, "presets": presets, "replacementHistory": True})
+            elif method == "GET" and path.startswith(PREFIX + "/rooms/") and path.endswith("/history"):
+                room = path[len(PREFIX + "/rooms/"):-len("/history")]
+                if room not in self.server.room_history.rooms:
+                    raise RequestError(404, "Unknown history room")
+                self.json_response(200, self.server.room_history.snapshot(room))
             elif method == "GET" and path == PREFIX + "/sockets/history":
                 params = parse_qs(url.query, keep_blank_values=True)
                 periods = params.get("period")
@@ -112,14 +138,18 @@ class Handler(BaseHTTPRequestHandler):
                     self.json_response(200, self.server.socket_history.snapshot(periods[0], entities[0]))
             elif method == "GET" and path.startswith(PREFIX + "/heating/recovery/"):
                 room = path.rsplit("/", 1)[-1]
-                self.json_response(200, self.server.valve_recovery.status(room))
+                result = self.server.valve_recovery.status(room)
+                result["radiatorHealth"] = self.server.radiators.status(room)
+                self.json_response(200, result)
             elif method == "GET" and path == PREFIX + "/events":
                 self.events(principal)
             elif method == "GET" and path.startswith(PREFIX + "/commands/"):
                 self.json_response(200, state.command(principal, path.rsplit("/", 1)[-1]))
             elif method == "POST" and path in (
                 PREFIX + "/commands", PREFIX + "/lighting/commands", PREFIX + "/heating/commands",
-                PREFIX + "/heating/recovery", PREFIX + "/sockets/commands",
+                PREFIX + "/heating/recovery", PREFIX + "/sockets/commands", PREFIX + "/batteries/changes",
+                PREFIX + "/device-health/scan", PREFIX + "/device-health/interview",
+                PREFIX + "/device-health/configure",
             ):
                 self.authorize_write()
                 if self.headers.get_content_type() != "application/json":
@@ -138,7 +168,51 @@ class Handler(BaseHTTPRequestHandler):
                 elif path == PREFIX + "/heating/commands":
                     self.json_response(200, self.server.heating.submit(principal, body))
                 elif path == PREFIX + "/heating/recovery":
-                    self.json_response(200, self.server.valve_recovery.submit(body))
+                    if isinstance(body, dict) and body.get("action") == "force_close":
+                        if set(body) != {"action", "id"}:
+                            raise RequestError(400, "Expected one heater ID and action")
+                        self.json_response(200, self.server.radiators.start_close(body["id"]))
+                    else:
+                        self.json_response(200, self.server.valve_recovery.submit(body))
+                elif path == PREFIX + "/batteries/changes":
+                    self.json_response(200, self.server.battery_changes.submit(body))
+                elif path == PREFIX + "/device-health/scan":
+                    if body != {}:
+                        raise RequestError(400, "Expected an empty scan request")
+                    if not state.broker_connected() or state.zigbee_healthy is not True:
+                        raise RequestError(503, "Zigbee is unavailable")
+                    status = self.server.device_health.start_scan(self.server.publish_mqtt)
+                    if status != "running":
+                        raise RequestError(503, "Could not start the Zigbee scan")
+                    self.json_response(200, {"status": status})
+                elif path == PREFIX + "/device-health/interview":
+                    ieee = body.get("id") if isinstance(body, dict) and set(body) == {"id"} else None
+                    if not isinstance(ieee, str) or not ieee.startswith("0x"):
+                        raise RequestError(400, "Expected a device id")
+                    if not state.broker_connected() or state.zigbee_healthy is not True:
+                        raise RequestError(503, "Zigbee is unavailable")
+                    status = self.server.device_health.start_interview(ieee, self.server.publish_mqtt)
+                    if status == "busy":
+                        raise RequestError(409, "Another interview is running")
+                    if status == "unknown_device":
+                        raise RequestError(404, "Device is not registered")
+                    if status != "running":
+                        raise RequestError(503, "Could not start the interview")
+                    self.json_response(200, {"status": status})
+                elif path == PREFIX + "/device-health/configure":
+                    ieee = body.get("id") if isinstance(body, dict) and set(body) == {"id"} else None
+                    if not isinstance(ieee, str) or not ieee.startswith("0x"):
+                        raise RequestError(400, "Expected a device id")
+                    if not state.broker_connected() or state.zigbee_healthy is not True:
+                        raise RequestError(503, "Zigbee is unavailable")
+                    status = self.server.device_health.start_configure(ieee, self.server.publish_mqtt)
+                    if status == "busy":
+                        raise RequestError(409, "Another reconfiguration is running")
+                    if status == "unknown_device":
+                        raise RequestError(404, "Device is not registered")
+                    if status != "running":
+                        raise RequestError(503, "Could not start the reconfiguration")
+                    self.json_response(200, {"status": status})
                 else:
                     result = state.submit(principal, body)
                     self.json_response(202 if result["status"] == "pending" else 200, result)
@@ -165,6 +239,8 @@ def main():
     parser.add_argument("--database", type=Path, required=True)
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
+    service_health = ServiceHealth(args.database.with_name("service-health.sqlite3"), config["listen_port"]) \
+        if config.get("service_diagnostics") is True else None
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=config["client_id"])
     if "HOME_API_MQTT_USERNAME" in os.environ:
         client.username_pw_set(os.environ["HOME_API_MQTT_USERNAME"],
@@ -176,10 +252,16 @@ def main():
         return client.publish(topic, json.dumps(payload), qos=0).rc == mqtt.MQTT_ERR_SUCCESS
 
     state = HomeState(config, args.database, publish)
+    outdoor_weather = OutdoorWeather.configured(os.environ.get("HOME_API_WEATHER_LOCATION"),
+                                                state.set_outdoor_weather)
     inventory = args.config.with_name("battery-inventory.yaml")
     if not inventory.is_file():
         inventory = Path(__file__).with_name("battery-inventory.yaml")
     batteries = BatteryMonitor.load(state, inventory)
+    battery_changes = BatteryChanges(state, batteries.inventory)
+    influx_token = args.config.with_name("influx-read-token")
+    battery_detection = BatteryDetection(battery_changes, config.get("socket_history"),
+                                         influx_token, config.get("battery_detection", {}))
     cache_path = config.get("battery_zigbee_state_path", "/opt/zigbee2mqtt/data/state.json")
     if cache_path:
         try:
@@ -189,8 +271,34 @@ def main():
 
     zigbee_base = config.get("zigbee_base_topic")
     zigbee = ZigbeeHealth(zigbee_base, state) if zigbee_base else None
+    policy_path = args.config.with_name("telemetry-policy.yaml")
+    if not policy_path.is_file():
+        policy_path = Path(__file__).with_name("telemetry-policy.yaml")
+    try:
+        telemetry_policy = yaml.safe_load(policy_path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        print("Device health started without the telemetry policy", flush=True)
+        telemetry_policy = None
+    device_health = DeviceHealth(
+        zigbee_base, Path(cache_path).with_name("database.db") if cache_path else None,
+        batteries.inventory, args.database.with_name("zigbee-parents.json"),
+        config.get("socket_monitors", ()), policy=telemetry_policy,
+        state_path=Path(cache_path) if cache_path else None,
+        fields_path=args.database.with_name("zigbee-fields.json"),
+    )
     heating = HeatingControl(state)
+    radiators = RadiatorHealth(zigbee_base, config.get("radiator_health_rooms", {}), heating,
+                               device_health, args.database.with_name("radiator-health.json"))
     recovery = ValveRecovery(zigbee_base, config.get("valve_recovery_rooms", {}) if zigbee else {}, heating)
+
+    retro_room = config.get("retro_light_room")
+    retro = RetroLight(retro_room, publish) if retro_room else None
+    retro_stop = threading.Event()
+
+    def poll_retro():
+        while not retro_stop.is_set():
+            retro.refresh()
+            retro_stop.wait(15)
 
     state_subscription = None
 
@@ -198,8 +306,14 @@ def main():
         nonlocal state_subscription
         if not result.is_failure:
             topics = [*state.routes]
+            if retro:
+                topics.append(retro.response_topic)
             if zigbee:
-                topics.append(zigbee.response_topic)
+                topics.extend((zigbee.response_topic, device_health.registry_topic, device_health.map_topic,
+                               device_health.interview_topic, device_health.observation_topic,
+                               device_health.configure_topic))
+            if radiators.rooms:
+                topics.extend((radiators.event_topic, radiators.command_topic))
             if recovery.rooms:
                 topics.extend([recovery.response_topic, *recovery.topics])
             _, state_subscription = client.subscribe([(topic, 1) for topic in dict.fromkeys(topics)])
@@ -209,10 +323,16 @@ def main():
 
     def on_subscribe(client, userdata, message_id, reasons, properties):
         if message_id == state_subscription:
-            state.broker_status(bool(reasons) and all(not reason.is_failure for reason in reasons))
+            connected = bool(reasons) and all(not reason.is_failure for reason in reasons)
+            state.broker_status(connected)
+            if retro:
+                retro.broker_status(connected)
 
     def on_disconnect(client, userdata, flags, result, properties):
         state.broker_status(False)
+        if retro:
+            retro.broker_status(False)
+        device_health.disconnect()
 
     def on_message(client, userdata, message):
         try:
@@ -221,10 +341,30 @@ def main():
             if state.scalar_routes.get(message.topic) != "relay_status":
                 return
             data = message.payload.decode("ascii", errors="ignore")
-        if zigbee and message.topic == zigbee.response_topic:
+        if retro and message.topic == retro.response_topic:
+            retro.observe(data, message.retain)
+        elif message.topic == device_health.registry_topic:
+            device_health.observe_registry(data)
+        elif message.topic == device_health.map_topic:
+            if not message.retain:
+                device_health.observe_map(data)
+        elif message.topic == device_health.interview_topic:
+            if not message.retain:
+                device_health.observe_interview(data)
+        elif message.topic == device_health.observation_topic:
+            if not message.retain:
+                device_health.observe_fields(data)
+                radiators.observe(data)
+        elif radiators.rooms and (message.topic == radiators.event_topic or message.topic.endswith("/set")):
+            if not message.retain:
+                radiators.observe_event(message.topic, data)
+        elif zigbee and message.topic == zigbee.response_topic:
             zigbee.observe(data, message.retain)
-        elif message.topic == recovery.response_topic:
+        elif message.topic in (recovery.response_topic, device_health.configure_topic):
+            # Valve recovery and Health each match only their own transaction.
             recovery.observe(message.topic, data, message.retain)
+            if not message.retain:
+                device_health.observe_configure(data)
         else:
             if message.topic in recovery.topics:
                 recovery.observe(message.topic, data, message.retain)
@@ -235,7 +375,7 @@ def main():
     hue_pairing = os.environ.get("HOME_API_HUE_PAIRING_FILE")
     hue = HueReader(hue_bridge, hue_pairing, state.update_hue) if hue_bridge and hue_pairing else None
 
-    state.lighting = Lighting(state, hue)
+    state.lighting = Lighting(state, hue, retro)
 
     client.on_connect = on_connect
     client.on_subscribe = on_subscribe
@@ -243,23 +383,42 @@ def main():
     client.on_message = on_message
     with ThreadingHTTPServer(("127.0.0.1", config["listen_port"]), Handler) as server:
         server.state = state
+        server.service_health = service_health
         server.batteries = batteries
+        server.device_health = device_health
+        server.publish_mqtt = publish
+        server.battery_changes = battery_changes
         server.battery_hue = hue
         server.heating = heating
         server.valve_recovery = recovery
+        server.radiators = radiators
+        server.room_history = RoomHistory(state, config.get("socket_history"), influx_token)
         server.socket_history = SocketHistory(state.socket_monitors, config.get("socket_history"),
-                                              args.config.with_name("influx-read-token"))
+                                              influx_token)
         server.origin = os.environ.get("HOME_API_ORIGIN")
         server.write_token = os.environ.get("HOME_API_WRITE_TOKEN")
         client.connect_async(config["broker"], config["port"])
         client.loop_start()
+        if retro:
+            threading.Thread(target=poll_retro, name="retro-light-status", daemon=True).start()
         if hue:
             hue.start()
         if zigbee:
             zigbee.start()
+        battery_detection.start()
+        if outdoor_weather:
+            outdoor_weather.start()
+        if service_health:
+            service_health.start()
         try:
             server.serve_forever()
         finally:
+            retro_stop.set()
+            if service_health:
+                service_health.stop()
+            if outdoor_weather:
+                outdoor_weather.stop()
+            battery_detection.stop()
             if zigbee:
                 zigbee.stop()
             client.disconnect()

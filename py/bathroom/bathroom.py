@@ -191,7 +191,7 @@ def mqtt_on_message(client, userdata, msg):
             bathroom_light_double(msg.payload)
         elif(msg.topic == "shellies/bathroom/status/switch:0"):
             shelly_fan_relay(msg.payload)
-        elif(msg.topic == "thread_tags/thingy02/env"):
+        elif(msg.topic == "lzig/bathroom weather"):
             sensor_humidity(msg.payload)
         elif(msg.topic == "lzig/bathroom fan button"):
             button_fan(msg.payload)

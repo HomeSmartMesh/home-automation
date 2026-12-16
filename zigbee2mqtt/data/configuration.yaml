@@ -98,8 +98,6 @@ devices:
     debounce: 0.5
     optimistic: true
     retain: true
-  '0x00158d0002a2c21c':
-    friendly_name: bathroom fan button
   '0x00158d0004570435':
     friendly_name: living double switch
   '0x00158d00029078a2':

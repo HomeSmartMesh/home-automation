@@ -1,11 +1,4 @@
 friendly_names:
-  thread_tags:
-    "A1BA16BBF3CB8103": thingy01
-    "34B4F6F2747442CA": thingy02
-    "7009D837C7BB557A": sensortag01
-    "631F80C39437F2F3": sensortag02
-    "56C4190F6E0D2750": sensortag03
-    "EC10D98D0EB68BD": sensortag04
   topics:
     shellies/microwave/relay/0/power: shelly micro wave
     shellies/microwave/relay/0/energy: shelly micro wave
@@ -19,7 +12,8 @@ friendly_names:
     '0x00124b0018ed23a5': old coord lifo
     '0x00124b001d49f6ac': office router
     '0xb4e3f9fffe07b4c2': weather squared display
-    '0xa4c1381529fb2ebb': bathroom weather
+    '0xa4c1382264e4ffff': bathroom weather
+    '0xa4c1381529fb2ebb': kitchen weather
     '0xa4c138d7bd6548ba': office weather
     '0xa4c1386a06d60149': livingroom weather
     '0xa4c138196b4c3f43': livingroom heater weather
@@ -43,7 +37,6 @@ friendly_names:
     '0x842e14fffe1be08a': roll button 2
     '0x00158d0001eb81c7': office button
     '0x00158d0001eb8fc9': pc button
-    '0x00158d0002a2c21c': bathroom fan button
     '0x00158d00029078a2': bed nic button
     '0x00158d0001eb9b32': sonos button
     '0x00158d000232c52c': entrance door
@@ -81,7 +74,6 @@ friendly_names:
     '0x00158d0001922d22': office heat Euro
 rooms:
   livingroom:
-  - thingy01
   - shelly routers servers
   - tv socket
   - sonos rear socket
@@ -90,30 +82,24 @@ rooms:
   hallway:
   - entrance socket
   - cupboard light
-  - sensortag01
-  - sensortag04
+  - weather squared display
   kitchen:
   - shelly micro wave
   - shelly dish washer
   bathroom:
   - dryer socket
   - washing machine socket
-  - thingy02
+  - bathroom weather
   office:
   - lifx socket
   - pc socket
   - sdcx-mini
   - air box
-  balcony:
-  - sensortag03
   bedroom:
   - poster socket
 functions:
   weather:
-  - sensortag01
-  - sensortag02
-  - sensortag03
-  - sensortag04
+  - bathroom weather
   contact:
   - office window right
   - office window left
@@ -124,22 +110,12 @@ functions:
   - kitchen window
   - entrance door
   environment:
-  - thingy01
-  - thingy02
   - office air
   - air box
   - nova-pm
   - pms5003t
   - sdcx-mini
 models:
-  thread_sensortag:
-  - sensortag01
-  - sensortag02
-  - sensortag03
-  - sensortag04
-  thingy_53:
-  - thingy01
-  - thingy02
   simple_mesh:
   - bedroom tag
   - balcony tag
@@ -148,6 +124,8 @@ models:
   - bathroom tag
   - kitchen tag
   - hallway tag
+zigbee_energy_fields:
+  Fridge freezer sense: total_energy
 allowed_fields:
   alive: int
   battery:  int
@@ -156,6 +134,7 @@ allowed_fields:
   co2_eq: float
   current:  float
   conductivity: int
+  contact: bool
   current_heating_setpoint:  float
   energy: float
   formaldehyd: int

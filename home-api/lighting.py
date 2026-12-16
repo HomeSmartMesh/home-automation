@@ -8,7 +8,8 @@ from state import RequestError
 
 
 class Lighting:
-    def __init__(self, state, hue):
+    def __init__(self, state, hue, retro=None):
+        self.retro = retro
         self.state = state
         self.hue = hue
         self.rooms = state.config.get("lighting_rooms", [])
@@ -44,10 +45,13 @@ class Lighting:
                 })
             known = [light["on"]["value"] for light in lights
                      if light["available"] and light["on"] and light["on"]["fresh"]]
-            rooms.append({
+            room_state = {
                 "id": room["id"], "name": room["name"], "controllable": controllable,
                 "on": any(known) if known else None, "lights": lights, "groups": room.get("groups", []),
-            })
+            }
+            if self.retro and room["id"] == self.retro.room:
+                room_state["retroLight"] = self.retro.snapshot(controllable and self.writes)
+            rooms.append(room_state)
         return rooms
 
     def submit(self, body):
@@ -56,6 +60,13 @@ class Lighting:
         scope, entity, field, value = (body.get(key) for key in ("scope", "id", "field", "value"))
         if scope not in ("all", "room", "group", "light") or not isinstance(entity, str):
             raise RequestError(400, "Invalid lighting target")
+        if field == "curve":
+            if not self.retro or scope != "light" or entity != self.retro.id:
+                raise RequestError(404, "Unknown curve light")
+            if not self.writes or not any(room["id"] == self.retro.room and not room.get("monitor_only", False)
+                                          for room in self.rooms):
+                raise RequestError(409, "Lighting control is disabled")
+            return self.retro.submit(value)
         if field == "on" and type(value) is bool:
             if scope == "all" and value:
                 raise RequestError(400, "The house-wide action only switches off lights")

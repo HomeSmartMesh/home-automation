@@ -7,7 +7,6 @@ fi
 
 # Services taken from services.yaml/used; adjust when that file changes.
 RASPI_SYSTEMD_SERVICES=(
-    thread_tags
     heat_cut
     influx_mqtt
     bathroom

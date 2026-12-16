@@ -9,7 +9,7 @@
                             "lzig/bathroom fan button",
                             "lzig/bathroom double switch",
                             "lights/bathroom",
-                            "thread_tags/thingy02/env"
+                            "lzig/bathroom weather"
                         ],
         "publications"  :[  "shellies/bathroom/rpc"
                         ],

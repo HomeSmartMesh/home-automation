@@ -71,6 +71,9 @@ class HomeState:
             raise ValueError("Eurotronic display targets require zigbee_base_topic")
         self.heating_rooms = [self.heating, *config.get("heating_rooms", [])]
         self.heating_by_id = {room["id"]: room for room in self.heating_rooms}
+        self.climate_rooms = config.get("climate_rooms", [])
+        self.aperture_rooms = config.get("aperture_rooms", {})
+        self.outdoor_weather = None
         self.command_entities = {"on": self.light["id"], **{
             self.heating_target_field(room): room["id"] for room in self.heating_rooms
         }}
@@ -129,6 +132,23 @@ class HomeState:
                 (self.room_field(room, "temperatureC"), "temperature"),
                 (self.room_field(room, "humidityPct"), "humidity"),
             ])
+
+        for room in self.climate_rooms:
+            self.routes.setdefault(room["ambient_topic"], []).extend([
+                (f"climate:{room['id']}:temperatureC", "temperature"),
+                (f"climate:{room['id']}:humidityPct", "humidity"),
+            ])
+
+        for contacts in self.aperture_rooms.values():
+            for contact in contacts:
+                topic = f"{zigbee_base}/{contact}"
+                self.routes.setdefault(topic, []).append((f"contact:{contact}", "contact"))
+
+    def set_outdoor_weather(self, weather):
+        with self.changed:
+            if weather != self.outdoor_weather:
+                self.outdoor_weather = weather
+                self.notify()
 
     def room_field(self, room, field):
         # Keep the existing primary-zone database keys and command tracking.
@@ -212,6 +232,15 @@ class HomeState:
                 value = message.get(key)
                 if key == "state" and value in ("ON", "OFF"):
                     value = value == "ON"
+                elif key == "contact":
+                    if retained or type(value) is not bool:
+                        continue
+                    last_seen = message.get("last_seen")
+                    if last_seen is not None:
+                        now = self.clock()
+                        observed = device_report_time(last_seen, now)
+                        if observed is None or now - observed > 2:
+                            continue
                 elif key == "system_mode" and isinstance(value, str) and value:
                     pass
                 elif key == "relay_status" and value in ("on", "off", "overpower"):
@@ -324,6 +353,8 @@ class HomeState:
         on = self.reading("on" if entity == self.light["id"] else entity, 900)
         relay = self.reading(f"relay:{entity}", 900)
         controllable = meter.get("controllable") is True and bool(meter.get("topic"))
+        if not controllable and meter.get("always_on") is True:
+            on = {"value": True, "observedAt": None, "timestampSource": "configuration", "fresh": False}
         return {
             "id": entity, "name": meter["name"], "room": meter["room"],
             "powerW": self.reading(f"power:{entity}", 900),
@@ -379,6 +410,23 @@ class HomeState:
                 "socketMeters": [self.socket_snapshot(meter, active) for meter in self.socket_monitors],
                 "hue": self.hue,
                 "heatingRooms": heating_rooms,
+                "roomClimate": [
+                    {field: room[field] for field in ("id", "name", "temperatureC", "humidityPct")}
+                    for room in heating_rooms
+                ] + [
+                    {"id": room["id"], "name": room["name"],
+                     **{field: self.reading(f"climate:{room['id']}:{field}", room["fresh_seconds"])
+                        for field in ("temperatureC", "humidityPct")}}
+                    for room in self.climate_rooms
+                ],
+                "roomApertures": [
+                    {"id": room, "contacts": [
+                        {"name": contact, "closed": self.reading(f"contact:{contact}", math.inf)}
+                        for contact in contacts
+                    ]}
+                    for room, contacts in self.aperture_rooms.items()
+                ],
+                "outdoorWeather": self.outdoor_weather,
                 "heatingAway": {"targetC": self.config.get("heating_away_c"), "writable": heating_enabled},
                 "heating": {
                     **primary,

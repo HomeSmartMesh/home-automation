@@ -51,6 +51,12 @@ The Hue reader uses the existing paired bridge credential from the path in `HOME
 
 Maintain installation metadata in `battery-inventory.yaml`. The Silent runtime uses a copy beside `config.json` if present, or the inventory packaged with the service. When refreshing an existing runtime, install the pinned PyYAML dependency from your verified wheel directory into the service venv before running `user/update-lighting.sh --refresh`.
 
+The Batteries snapshot includes `replacementHistory`, reusable `presets` and per-device `changes`. `POST /api/home/v1/batteries/changes` accepts `record`, `correct`, `remove`, `confirm`, `dismiss` and `preset`. It uses the same LAN origin and write authorization as the existing control routes. Use a UUID `requestId` and reuse it for a retry with the same body. Device actions use `transport` and `deviceId`. For manual entries provide an ISO local `date`, optional `time` as HH:MM:SS, and an IANA `zone`. The server uses the inventory for cell format and count. Include the Home API SQLite database in backups to preserve replacement history, presets and dismissed candidates.
+
+The detector uses the existing Influx reader token and scans every 84 hours. SQLite retains the last successful scan time across service restarts. On Silent, run `battery_detection.py --config ~/.config/home-automation-api/config.json` with the Home API runtime Python for an on-demand preview. It leaves SQLite unchanged.
+
+Load `zigbee2mqtt/battery_voltage_telemetry.js` through the Zigbee2MQTT extension manager, and run the matching Influx MQTT writer so `lzig/battery-observation/<IEEE>` is stored under `battery_observation`. Verify direct voltage points and source timestamps before relying on automatic history. The detector uses a 120-day lookback and needs at least five reporting days before and three after a possible step. Merged historical rows are eligible only for suggestions. An optional `battery_detection.verifiedHistory` list maps identity-verified alias periods with `id`, `name`, `measurement`, and Unix seconds `fromAt` and `toAt`. Keep unmapped history out of the scan. Use `battery_detection.zone` for detected event dates, which defaults to `Europe/Berlin`.
+
 ## Commissioning and rollback
 
 1. Install the service with writes disabled and verify `GET /healthz` locally. Compare `GET /api/home/v1/state` via LAN HTTPS with the current web view. Once the service sees live observations, confirm the light and heater mappings and ambient values. A retained packet alone does not establish freshness.
@@ -108,3 +114,27 @@ The history route uses the configured Influx database. The legacy trendW field o
 The history route needs a token scoped to read the mqtt bucket. Save it as influx-read-token beside the runtime config.json on Silent with owner-only permissions. An Influx administrator can provision it with user/provision-socket-history.py by passing the administrative credential in INFLUXDB_TOKEN. The script creates an independent reader and writes only the reader to the service config. Keep credentials outside Git. Live watt readings are independent of history access.
 
 Run sh user/update-lighting.sh --refresh to update the inventory and runtime without changing current lighting or heating permissions.
+
+### Rooms climate and outdoor weather
+
+`roomClimate` in the state snapshot contains room IDs, display names, and the existing observation shape for `temperatureC` and `humidityPct`. The heating rooms reuse their ambient observations. `climate_rooms` configures additional read-only climate sources, including the Hallway square display and Balcony weather sensor. These rooms have no thermostat command scope.
+
+Set `HOME_API_WEATHER_LOCATION` to a comma-separated decimal latitude and longitude in Silent's private environment to enable the Open-Meteo forecast for the surrounding area. Use town-centre coordinates. The API polls every 15 minutes and adds `outdoorWeather` to the state and state events with current temperature, relative humidity, weather code, daylight, observation time, sunset and the location's IANA time zone. The timestamps are Unix seconds. The payload is null until a fetch succeeds, and the Android app ages the last response. Upgrading an existing Silent installation requires merging `climate_rooms` into its active configuration.
+
+For the same town-centre location, Silent caches one local day of Sun and Moon data from the U.S. Naval Observatory. The optional weather fields are `twilight` for civil dawn, sunrise, and end of civil dusk as Unix seconds, and `moonPhase` for illuminated percentage, waxing direction, and local date. When available, sunset uses the same solar source as twilight. Open-Meteo conditions continue if the astronomy request fails.
+
+### Home aperture state
+
+The state snapshot and events include `roomApertures` with a room ID and its list of contact names and `closed` readings. `true` means closed. The API accepts native Boolean contact reports and uses the same two-second replay check as the history collector when a Zigbee timestamp is present. Retained packets cannot confirm a contact. For an existing installation, merge the `aperture_rooms` mapping from the Silent configuration. The contact groups follow the heat-cut configuration and include the balcony door and both balcony windows under Living room.
+
+## Office Retro light trial
+
+Each eligible room snapshot can expose `retroLight` with `id`, `available`, `writable` and the most recently confirmed `curve`. The curve carries integer `master` (1–100), `left` and `right` (0–100), plus nullable `middle` (0–100). The client sends the same curve as `value` with `scope: "light"`, `id: "retro-light"` and `field: "curve"` to the authenticated `lighting/commands` endpoint. A null midpoint uses linear interpolation between the ends. Otherwise each half is interpolated separately. The API multiplies the sampled shape by the master and sends one non-retained eight-value batch, using the trial range 1000–3000. It reports confirmation only from a new matching STM32 reply with sync present.
+
+The curve is separate from room, group and house power commands. The physical wall switch controls power, and `pc_power` still owns the original startup boost. The first trial assumes channel 1 is the left edge. Current curves are reconstructed from the observed output after an external change or service restart.
+
+## Home room history
+
+`GET /api/home/v1/rooms/<room>/history` reads the last 86,400 seconds for a configured Home room. Responses include query bounds as Unix seconds and live humidity and temperature samples from the same ambient sensor as the compact lane. Climate samples are the last observation in each five-minute bucket. The client treats gaps longer than one hour as incomplete coverage.
+
+Room contacts use the existing aperture inventory and stored contact observations. Each lane includes closed, open and unknown intervals plus the observed opening and closing times where known. Hold a reported state for up to three hours as a provisional coverage limit. Gaps beyond that limit are unknown. Carry-in open time is counted inside the window, repeated values do not create openings, and overlapping contact interval durations are counted once. These observations are from the existing MQTT history. Historical valve demand remains unavailable until its source can be verified.

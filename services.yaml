@@ -1,5 +1,4 @@
 used:
-    - thread_tags: Thread sensor tags sending UDP packets to MQTT
     - heat_cut : cuts a rooms heat when a room's window is open
     - influx_mqtt: mqtt 2 influx
     - bathroom: manages the bathroom fan and light from switch and sensors
@@ -37,7 +36,6 @@ other:
         - bathroom_fan
         - hue : hue light control
         - home_status
-        - thread_tags: udp2mqtt
     nodejs:
         - lapse
         - lifx
@@ -46,7 +44,6 @@ other:
         - roll
     installed:
         - influxdb
-        - openthread : https://www.homesmartmesh.com/docs/networks/thread/#raspberry-pi
     docker:
         - influxdb
         - grafana

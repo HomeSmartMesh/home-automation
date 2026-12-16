@@ -17,6 +17,7 @@ class BatteryMonitor:
         self.hue_lock = threading.Lock()
         self.next_hue_check = 0
         self.hue_reachability = {}
+        self.hue_names = {}
         self.mqtt_devices = {}
         topics = []
         seen = set()
@@ -120,13 +121,18 @@ class BatteryMonitor:
                 if not isinstance(sensor, dict) or not isinstance(sensor.get("uniqueid"), str):
                     continue
                 config = sensor.get("config")
-                if isinstance(config, dict) and config.get("reachable") is True:
+                if isinstance(config, dict):
                     by_id.setdefault(sensor["uniqueid"].split("-")[0].lower(), []).append(sensor)
             with self.state.changed, self.state.db:
                 for device in self.devices:
                     if device["transport"] != "hue":
                         continue
-                    connected = by_id.get(device["id"].lower(), [])
+                    accessories = by_id.get(device["id"].lower(), [])
+                    switches = [sensor for sensor in accessories if sensor.get("type") == "ZLLSwitch"]
+                    primary = switches or accessories
+                    if primary and isinstance(primary[0].get("name"), str) and primary[0]["name"].strip():
+                        self.hue_names[device["id"]] = primary[0]["name"]
+                    connected = [sensor for sensor in accessories if sensor["config"].get("reachable") is True]
                     self.hue_reachability[device["id"]] = bool(connected)
                     for sensor in connected:
                         event = sensor.get("state")
@@ -156,7 +162,7 @@ class BatteryMonitor:
                 live = (self.hue_reachability.get(device["id"], False) if device["transport"] == "hue"
                         else self.state.connected)
                 result.append({
-                    "id": device["id"], "name": device["name"], "room": device["room"],
+                    "id": device["id"], "name": self.hue_names.get(device["id"], device["name"]), "room": device["room"],
                     "model": device["model"], "transport": device["transport"],
                     "type": profile["type"], "typeLabel": self.inventory["device_types"][profile["type"]],
                     "cell": cell, "cellCount": profile.get("cell_count"), "cellEvidence": profile["verification"],

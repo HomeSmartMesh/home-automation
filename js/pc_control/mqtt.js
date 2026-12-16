@@ -9,35 +9,36 @@ var client;
 
 const options = {qos:2, retain:false}
 
-function onConnect() {
-  config.mqtt.subscriptions.forEach((topic)=>{
-    client.subscribe(topic)
-  })
-  logger.info("onConnect");
-}
-
-function onConnectionLost(responseObject) {
-  if (responseObject.errorCode !== 0) {
-    logger.warn("onConnectionLost:"+responseObject.errorMessage);
-  }
-}
-
-function onMessageArrived(topic,message) {
+function onMessageArrived(topic,message,packet) {
   logger.debug(`mqtt> ${topic} : ${message}`);
-  Emitter.emit('mqtt',{topic:topic,msg:message});
+  Emitter.emit('mqtt',{topic:topic,msg:message,retained:packet.retain});
 }
 
-function start(){
+function start(extraTopics){
   logger.info(`creating client connection to ${config.mqtt.host}:${config.mqtt.port}`);
-  client = mqtt.connect(`mqtt://${config.mqtt.host}:${config.mqtt.port}`);//unused config.mqtt.clien_id
-  client.on('connect',onConnect);
-  //client.onConnectionLost = onConnectionLost;
+  client = mqtt.connect(`mqtt://${config.mqtt.host}:${config.mqtt.port}`, {
+    queueQoSZero: false,
+    resubscribe: false,
+  });
+  client.on('connect', () => {
+    logger.info("onConnect");
+    client.subscribe([...config.mqtt.subscriptions, ...extraTopics], (error, grants) => {
+      if(error || grants.some(grant => grant.qos === 128)){
+        logger.error(`MQTT subscription failed: ${error?.message ?? 'broker rejected topic'}`);
+        return;
+      }
+      Emitter.emit('subscribed');
+    });
+  });
+  client.on('close', () => {
+    logger.warn("MQTT disconnected");
+    Emitter.emit('disconnected');
+  });
   client.on('message',onMessageArrived);
-
 }
 
-function publish(topic,message){
-  client.publish(topic,message,options)
+function publish(topic,message,publishOptions = options){
+  client.publish(topic,message,publishOptions)
 }
 //----------------------------------------------------------------------------------
 module.exports = {start,Emitter,publish}

@@ -22,7 +22,7 @@ fi
 source_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 runtime="$HOME/.local/share/home-automation-api/runtime"
 config="$HOME/.config/home-automation-api/config.json"
-files="server.py state.py hue_read.py lighting.py zigbee_health.py heating_control.py socket_history.py battery_monitor.py battery-inventory.yaml"
+files="server.py state.py outdoor_weather.py hue_read.py lighting.py retro_light.py zigbee_health.py device_health.py radiator_health.py service_health.py heating_control.py socket_history.py room_history.py battery_monitor.py battery_changes.py battery_detection.py battery-inventory.yaml"
 unit=home-automation-api.service
 
 if ! "$runtime/.venv/bin/python" -c "import yaml" 2>/dev/null; then
@@ -47,6 +47,9 @@ rollback() {
             rm -f "$runtime/$file"
         fi
     done
+    if [ -f "$backup/telemetry-policy.yaml" ]; then
+        cp -p "$backup/telemetry-policy.yaml" "$runtime/telemetry-policy.yaml"
+    fi
     systemctl --user restart "$unit"
 }
 trap rollback EXIT
@@ -72,7 +75,16 @@ rooms = {item["id"]: item for item in config.get("heating_rooms", [])}
 for room in template["heating_rooms"]:
     rooms[room["id"]] = {**room, **rooms.get(room["id"], {}),
                          "presets": room["presets"], "control_step_c": room["control_step_c"]}
+    if (room["id"] == "bathroom" and
+            rooms[room["id"]].get("ambient_topic") == "thread_tags/thingy02/env"):
+        rooms[room["id"]]["ambient_topic"] = room["ambient_topic"]
 config["heating_rooms"] = list(rooms.values())
+climate = {room["id"]: room for room in template.get("climate_rooms", [])}
+climate.update({room["id"]: room for room in config.get("climate_rooms", [])})
+if climate:
+    config["climate_rooms"] = list(climate.values())
+if "aperture_rooms" in template:
+    config.setdefault("aperture_rooms", template["aperture_rooms"])
 config["heating_target_source"] = template["heating_target_source"]
 if config["heating_target_source"] == "eurotronic_display":
     for room in (config["heating"], *config["heating_rooms"]):
@@ -94,6 +106,10 @@ for file in $files; do
     install -m 644 "$source_dir/$file" "$runtime/$file.next"
     mv -f "$runtime/$file.next" "$runtime/$file"
 done
+# Device Health reads the repository-wide telemetry policy beside the runtime.
+if [ -f "$runtime/telemetry-policy.yaml" ]; then cp -p "$runtime/telemetry-policy.yaml" "$backup/telemetry-policy.yaml"; fi
+install -m 644 "$source_dir/../telemetry-policy.yaml" "$runtime/telemetry-policy.yaml.next"
+mv -f "$runtime/telemetry-policy.yaml.next" "$runtime/telemetry-policy.yaml"
 systemctl --user restart "$unit"
 
 python3 - "$config" <<'PY'

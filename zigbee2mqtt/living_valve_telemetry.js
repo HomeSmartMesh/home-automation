@@ -2,7 +2,7 @@
 const ROOM_TOPIC = "valve-diagnostics/livingroom";
 
 module.exports = class LivingValveTelemetry {
-    constructor(zigbee, mqtt, state, publishEntityState, eventBus, settings, logger) {
+    constructor(zigbee, mqtt, state, publishEntityState, eventBus, enableDisableExtension, restartCallback, addExtension, settings, logger) {
         this.mqtt = mqtt;
         this.eventBus = eventBus;
         this.logger = logger;
@@ -46,7 +46,7 @@ module.exports = class LivingValveTelemetry {
 
     publish(kind, evidence) {
         const message = { startedAt: this.startedAt, ...evidence };
-        this.mqtt.publish(`${ROOM_TOPIC}/${kind}`, JSON.stringify(message), { retain: true })
+        this.mqtt.publish(`${ROOM_TOPIC}/${kind}`, JSON.stringify(message), { clientOptions: { retain: true } })
             .catch((error) => this.logger.warning(`Living valve telemetry: ${error.message}`));
     }
 };

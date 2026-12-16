@@ -105,7 +105,7 @@
       "id": "bathroom",
       "name": "Bathroom",
       "topic": "lzig/bathroom heat",
-      "ambient_topic": "thread_tags/thingy02/env",
+      "ambient_topic": "lzig/bathroom weather",
       "presets": [],
       "control_step_c": 0.5
     },
@@ -132,6 +132,27 @@
     }
   ],
   "allow_lighting_writes": false,
+  "climate_rooms": [
+    {
+      "id": "hallway",
+      "name": "Hallway",
+      "ambient_topic": "lzig/weather squared display",
+      "fresh_seconds": 3600
+    },
+    {
+      "id": "balcony",
+      "name": "Balcony",
+      "ambient_topic": "lzig/balcony weather",
+      "fresh_seconds": 3600
+    }
+  ],
+  "aperture_rooms": {
+    "livingroom": ["balcony door", "balcony window right", "balcony window left"],
+    "office": ["office window right", "office window left"],
+    "bedroom": ["bedroom window"],
+    "kitchen": ["kitchen window"]
+  },
+  "retro_light_room": "office",
   "lighting_rooms": [
     {
       "id": "livingroom",
@@ -319,6 +340,13 @@
     }
   ],
   "zigbee_base_topic": "lzig",
+  "radiator_health_rooms": {
+    "livingroom": {"valve": "0x00158d000192dd3e", "radiator": "0xa4c138196b4c3f43", "ambient": "0xa4c138805b323a5b"},
+    "bedroom": {"valve": "0x00158d0001922d4f", "radiator": "0xa4c1386a06d60149", "ambient": "0xa4c13873ef8be4ee"},
+    "office": {"valve": "0x00158d0001922d22", "radiator": "0xa4c138d7bd6548ba", "ambient": "0xa4c138edf0196e4f"},
+    "kitchen": {"valve": "0x00158d0001922ce9"},
+    "bathroom": {"valve": "0x00158d0001922d10"}
+  },
   "valve_recovery_rooms": {
     "livingroom": "living heat",
     "bedroom": "bedroom heat",
@@ -355,6 +383,16 @@
       "history_group": "shellies",
       "history_name": "shelly dish washer",
       "energy_unit": "wmin"
+    },
+    {
+      "id": "fridge-freezer",
+      "name": "Fridge/Freezer",
+      "room": "Kitchen",
+      "always_on": true,
+      "topic": "lzig/Fridge freezer sense",
+      "history_group": "lzig",
+      "history_name": "Fridge freezer sense",
+      "energy_unit": "kwh"
     },
     {
       "id": "microwave",

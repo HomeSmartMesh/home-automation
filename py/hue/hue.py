@@ -201,10 +201,13 @@ def bedroom_light_switch(payload):
     room_switches_control("bedroomambient","TOGGLE")
     return
 
+def click_type(message):
+    return message.get("click") or message.get("action")
+
 def livroom_light_button(payload):
     log.debug("living room light> taken")
     sensor = json.loads(payload)
-    if("click" in sensor and sensor["click"] == "single"):
+    if(click_type(sensor) == "single"):
         if(lights["LivingTop5"].on):
             room_control("livingroom","OFF")
         else:
@@ -217,7 +220,7 @@ def livroom_light_button(payload):
 def office_switch(payload):
     #log.info(f"office_switch ===> {payload}")
     switch = json.loads(payload)
-    if("click" in switch and switch["click"] == "single"):
+    if(click_type(switch) == "single"):
         if(lights["office curtain"].on):
             lights["office main"].on = False
             lights["office curtain"].on = False
@@ -272,7 +275,7 @@ def office_dimm(payload):
 
 def entrance_light(payload):
     jval = json.loads(payload)
-    if("click" in jval and jval["click"] == "single"):
+    if(click_type(jval) == "single"):
         if(lights["Entrance White 1"].on):
             lights["Entrance White 1"].on = False
             lights["Entrance White 2"].on = False
@@ -292,7 +295,8 @@ def entrance_light(payload):
 def light_list_clicks(room_name,payload):
     room = config["lightmap"][room_name]
     jval = json.loads(payload)
-    if("click" in jval and jval["click"] == "single"):
+    click = click_type(jval)
+    if(click == "single"):
         if(room_name in pending_off):
             room_lights_control(room_name,"TOGGLE")
         elif(lights[room["lights"][0]].on):
@@ -300,7 +304,7 @@ def light_list_clicks(room_name,payload):
         else:
             #command so that it does not go to previous level before adjusting the brightness
             room_lights_control(room_name,"MID")
-    elif("click" in jval and jval["click"] == "double"):
+    elif(click == "double"):
         room_lights_control(room_name,"BRIGHT")
     elif("action" in jval and jval["action"] == "hold"):
         room_lights_control(room_name,"DIM")
@@ -309,7 +313,8 @@ def light_list_clicks(room_name,payload):
 def light_hold_switch(room_name,payload):
     room = config["lightmap"][room_name]
     jval = json.loads(payload)
-    if("click" in jval and jval["click"] == "single"):
+    click = click_type(jval)
+    if(click == "single"):
         switch_0 = room["switches"][0]
         if(lights[room["lights"][0]].on):
             room_control(room_name,"OFF")
@@ -318,7 +323,7 @@ def light_hold_switch(room_name,payload):
         else:
             #command so that it does not go to previous level before adjusting the brightness
             room_lights_control(room_name,"MID")
-    elif("click" in jval and jval["click"] == "double"):
+    elif(click == "double"):
         room_lights_control(room_name,"BRIGHT")
         room_switches_control(room_name,"ON")
     elif("action" in jval and jval["action"] == "hold"):
@@ -342,8 +347,6 @@ def mqtt_on_message(client, userdata, msg):
         if(len(topic_parts) == 2):
             sensor_name = topic_parts[1]
             if(sensor_name == "office switch"):
-                office_switch(msg.payload)
-            elif(sensor_name == "office light button"):
                 office_switch(msg.payload)
             elif(sensor_name == "living double switch"):
                 livingroom_light_double(msg.payload)

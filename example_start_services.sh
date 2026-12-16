@@ -41,12 +41,16 @@ sudo systemctl daemon-reload
 sudo systemctl enable hue.service
 sudo systemctl start hue.service
 
-sudo cp py/influx/influx_mqtt.service /lib/systemd/system/
-sudo chmod 644 /lib/systemd/system/influx_mqtt.service
-sudo chmod +x py/influx/influx_client.py
-sudo systemctl daemon-reload
-sudo systemctl enable influx_mqtt.service
-sudo systemctl start influx_mqtt.service
+if [ "$(hostname -s)" = "silent" ]; then
+    echo "Silent uses the Influx collector user service. See py/influx/readme.md."
+else
+    sudo cp py/influx/influx_mqtt.service /lib/systemd/system/
+    sudo chmod 644 /lib/systemd/system/influx_mqtt.service
+    sudo chmod +x py/influx/influx_client.py
+    sudo systemctl daemon-reload
+    sudo systemctl enable influx_mqtt.service
+    sudo systemctl start influx_mqtt.service
+fi
 
 sudo cp js/camera_lapse/lapse.service /lib/systemd/system/
 sudo chmod 644 /lib/systemd/system/lapse.service
@@ -68,13 +72,6 @@ sudo chmod +x py/bathroom/bathroom.py
 sudo systemctl daemon-reload
 sudo systemctl enable bathroom.service
 sudo systemctl start bathroom.service
-
-sudo cp py/thread_tags/thread_tags.service /lib/systemd/system/
-sudo chmod 644 /lib/systemd/system/thread_tags.service
-sudo chmod +x py/thread_tags/thread_tags.py
-sudo systemctl daemon-reload
-sudo systemctl enable thread_tags.service
-sudo systemctl start thread_tags.service
 
 sudo cp js/sonos/sonos.service /lib/systemd/system/
 sudo chmod 644 /lib/systemd/system/sonos.service

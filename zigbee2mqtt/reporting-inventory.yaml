@@ -1,0 +1,825 @@
+# Assessment snapshot for review and drift comparison. No runtime consumes this file.
+# Rule values are [minimum seconds, maximum seconds, raw ZCL reportable change].
+# Converter rules are attempts on a new configure. Saved rules are bridge evidence.
+# Keep multiplicity for drift detection and deduplicate by attribute for cadence checks.
+schema_version: 1
+status: assessment
+snapshot_date: "2026-12-13"
+zigbee2mqtt_version: "2.14.4"
+converter_version: "26.139.0"
+registry_topic: lzig/bridge/devices
+
+models:
+  IH-K009:
+    telemetry_mode: device_reports
+    converter_default_attempts:
+      1/genPowerCfg.batteryPercentageRemaining: [3600, 65000, 10]
+    saved_rules_per_device: {}
+
+  LCZ030:
+    telemetry_mode: device_reports
+    converter_default_attempts:
+      1/msIlluminanceMeasurement.measuredValue: [10, 3600, 5]
+    saved_rules_per_device: {}
+
+  MCCGQ11LM:
+    telemetry_mode: event_and_checkin
+    converter_default_attempts: {}
+    saved_rules_per_device: {}
+
+  NAS-WR01B:
+    telemetry_mode: configured_reports
+    converter_default_attempts:
+      1/haElectricalMeasurement.rmsVoltage: [5, 3600, 5]
+      1/haElectricalMeasurement.rmsCurrent: [5, 3600, 50]
+      1/haElectricalMeasurement.activePower: [5, 3600, 10]
+      1/seMetering.currentSummDelivered: [5, 3600, 257]
+    saved_rules_per_device:
+      1/haElectricalMeasurement.rmsVoltage: [[5, 3600, 5], [5, 3600, 5]]
+      1/haElectricalMeasurement.rmsCurrent: [[5, 3600, 50], [5, 3600, 50]]
+      1/haElectricalMeasurement.activePower: [[5, 3600, 10], [5, 3600, 10]]
+      1/seMetering.currentSummDelivered: [[5, 3600, [1, 1]], [5, 3600, 257]]
+
+  SNZB-02B:
+    telemetry_mode: configured_reports
+    converter_default_attempts:
+      1/genPowerCfg.batteryPercentageRemaining: [3600, 65000, 10]
+      1/msTemperatureMeasurement.measuredValue: [5, 3600, 20]
+      1/msRelativeHumidity.measuredValue: [5, 3600, 100]
+    saved_rules_per_device:
+      1/genPowerCfg.batteryPercentageRemaining: [[3600, 65000, 10]]
+      1/msTemperatureMeasurement.measuredValue: [[10, 3600, 100]]
+      1/msRelativeHumidity.measuredValue: [[10, 3600, 100]]
+
+  SPZB0001:
+    telemetry_mode: configured_reports
+    converter_default_attempts:
+      1/hvacThermostat.localTemp: [0, 3600, 10]
+      1/hvacThermostat.pIHeatingDemand: [0, 3600, 10]
+      1/hvacThermostat.occupiedHeatingSetpoint: [0, 3600, 10]
+      1/hvacThermostat.unoccupiedHeatingSetpoint: [0, 3600, 10]
+      1/hvacThermostat.currentHeatingSetpoint: [0, 3600, 25]
+      1/hvacThermostat.hostFlags: [0, 3600, 1]
+      1/genPowerCfg.batteryPercentageRemaining: [3600, 65000, 1]
+    saved_rules_per_device:
+      1/hvacThermostat.localTemp: [[0, 3600, 10]]
+      1/hvacThermostat.pIHeatingDemand: [[0, 3600, 10]]
+      1/hvacThermostat.occupiedHeatingSetpoint: [[0, 3600, 10]]
+      1/hvacThermostat.unoccupiedHeatingSetpoint: [[0, 3600, 10]]
+      1/hvacThermostat.currentHeatingSetpoint: [[0, 3600, 25]]
+      1/hvacThermostat.hostFlags: [[0, 3600, 1]]
+
+  TH02Z:
+    telemetry_mode: device_reports
+    converter_default_attempts: {}
+    saved_rules_per_device: {}
+
+  TS011F_plug_1:
+    telemetry_mode: configured_reports
+    converter_default_attempts:
+      1/haElectricalMeasurement.rmsVoltage: [5, 3600, 5]
+      1/haElectricalMeasurement.rmsCurrent: [5, 3600, 50]
+      1/haElectricalMeasurement.activePower: [5, 3600, 10]
+      1/seMetering.currentSummDelivered: [5, 3600, 257]
+    saved_rules_per_device:
+      1/haElectricalMeasurement.rmsVoltage: [[5, 3600, 5], [5, 3600, 5]]
+      1/haElectricalMeasurement.rmsCurrent: [[5, 3600, 50], [5, 3600, 50]]
+      1/haElectricalMeasurement.activePower: [[5, 3600, 10], [5, 3600, 10]]
+      1/seMetering.currentSummDelivered: [[5, 3600, [1, 1]], [5, 3600, 257]]
+
+  TS011F_plug_3:
+    telemetry_mode: polling
+    converter_default_poll_seconds: 60
+    converter_default_attempts: {}
+    saved_rules_per_device: {}
+
+  TS0121_plug:
+    telemetry_mode: configured_reports_and_polling
+    converter_default_poll_seconds: 60
+    converter_default_attempts:
+      1/haElectricalMeasurement.rmsVoltage: [5, 3600, 5]
+      1/haElectricalMeasurement.rmsCurrent: [5, 3600, 50]
+      1/haElectricalMeasurement.activePower: [5, 3600, 10]
+      1/seMetering.currentSummDelivered: [5, 3600, 257]
+    saved_rules_per_device:
+      1/seMetering.currentSummDelivered: [[5, 3600, [1, 1]]]
+      1/haElectricalMeasurement.rmsVoltage: [[5, 3600, 5]]
+      1/haElectricalMeasurement.rmsCurrent: [[5, 3600, 50]]
+      1/haElectricalMeasurement.activePower: [[5, 3600, 10]]
+
+  WSD500A:
+    telemetry_mode: device_reports
+    converter_default_attempts: {}
+    saved_rules_per_device: {}
+
+  WXKG02LM_rev2:
+    telemetry_mode: event_and_checkin
+    converter_default_attempts: {}
+    saved_rules_per_device: {}
+
+  WXKG03LM_rev2:
+    telemetry_mode: event_and_checkin
+    converter_default_attempts: {}
+    saved_rules_per_device: {}
+
+  WXKG07LM:
+    telemetry_mode: event_and_checkin
+    converter_default_attempts: {}
+    saved_rules_per_device: {}
+
+  WXKG11LM:
+    telemetry_mode: event_and_checkin
+    converter_default_attempts: {}
+    saved_rules_per_device: {}
+
+  WXKG12LM:
+    telemetry_mode: event_and_checkin
+    converter_default_attempts: {}
+    saved_rules_per_device: {}
+
+devices:
+  "0x00158d0002518c83":
+    name: "balcony door"
+    model: MCCGQ11LM
+    model_id: "lumi.sensor_magnet.aq2"
+    manufacturer: "LUMI"
+    appVersion: 3
+    swBuildId: "3000-0001"
+    dateCode: "20161128"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genOnOff"]
+        output_clusters: ["65535", "genBasic", "genGroups"]
+
+  "0xa4c13822abe8ffff":
+    name: "balcony weather"
+    model: SNZB-02B
+    model_id: "SNZB-02B"
+    manufacturer: "SONOFF"
+    appVersion: 32
+    swBuildId: "1.0.5"
+    dateCode: "20260516"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["customClusterEwelink", "genBasic", "genIdentify", "genPollCtrl", "genPowerCfg", "manuSpecificAmazonWWAH", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genOta", "genTime"]
+
+  "0x00158d0002760208":
+    name: "balcony window right"
+    model: MCCGQ11LM
+    model_id: "lumi.sensor_magnet.aq2"
+    manufacturer: "LUMI"
+    appVersion: 3
+    swBuildId: "3000-0001"
+    dateCode: "20161128"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genOnOff"]
+        output_clusters: ["65535", "genBasic", "genGroups"]
+
+  "0x00158d0001922d10":
+    name: "bathroom heat"
+    model: SPZB0001
+    model_id: "SPZB0001"
+    manufacturer: "Eurotronic"
+    appVersion: 18
+    swBuildId: "18181120"
+    dateCode: "20190408"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["genBasic", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+        output_clusters: ["genBasic", "genGroups", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+
+  "0xa4c1382264e4ffff":
+    name: "bathroom weather"
+    model: SNZB-02B
+    model_id: "SNZB-02B"
+    manufacturer: "SONOFF"
+    appVersion: 32
+    swBuildId: "1.0.5"
+    dateCode: "20260516"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["customClusterEwelink", "genBasic", "genIdentify", "genPollCtrl", "genPowerCfg", "manuSpecificAmazonWWAH", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genOta", "genTime"]
+
+  "0x00158d0001ef6374":
+    name: "bed light button"
+    model: WXKG11LM
+    model_id: "lumi.remote.b1acn01"
+    manufacturer: "LUMI"
+    appVersion: 2
+    swBuildId: "3000-0001"
+    dateCode: "20180525"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genMultistateInput"]
+        output_clusters: ["genBasic"]
+
+  "0x00158d000aca3ac3":
+    name: "bedroom double switch"
+    model: WXKG07LM
+    model_id: "lumi.remote.b286acn02"
+    manufacturer: "LUMI"
+    appVersion: 9
+    swBuildId: "3000-0001"
+    dateCode: "20190329"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genMultistateInput", "genOta"]
+        output_clusters: ["65535", "genBasic", "genGroups", "genIdentify", "genMultistateInput", "genOta", "genScenes"]
+      2:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genIdentify", "genMultistateInput"]
+        output_clusters: ["genGroups", "genIdentify", "genMultistateInput", "genScenes"]
+      3:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genAnalogInput", "genIdentify"]
+        output_clusters: ["genAnalogInput", "genGroups", "genIdentify", "genScenes"]
+
+  "0x00158d0001922d4f":
+    name: "bedroom heat"
+    model: SPZB0001
+    model_id: "SPZB0001"
+    manufacturer: "Eurotronic"
+    appVersion: 18
+    swBuildId: "18181120"
+    dateCode: "20190408"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["genBasic", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+        output_clusters: ["genBasic", "genGroups", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+
+  "0xa4c1386a06d60149":
+    name: "bedroom heater weather"
+    model: WSD500A
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_xr3htd96"
+    appVersion: 70
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genPowerCfg", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genIdentify", "genOta", "genTime"]
+
+  "0x00158d00028cad58":
+    name: "bedroom switch"
+    model: WXKG03LM_rev2
+    model_id: "lumi.remote.b186acn01"
+    manufacturer: "LUMI"
+    appVersion: 8
+    swBuildId: "3000-0001"
+    dateCode: "20180525"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genMultistateInput", "genOta"]
+        output_clusters: ["65535", "genBasic", "genGroups", "genIdentify", "genMultistateInput", "genOta", "genScenes"]
+      2:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genIdentify", "genMultistateInput"]
+        output_clusters: ["genGroups", "genIdentify", "genMultistateInput", "genScenes"]
+      3:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genAnalogInput", "genIdentify"]
+        output_clusters: ["genAnalogInput", "genGroups", "genIdentify", "genScenes"]
+
+  "0xa4c13873ef8be4ee":
+    name: "bedroom weather"
+    model: WSD500A
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_xr3htd96"
+    appVersion: 70
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genPowerCfg", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genIdentify", "genOta", "genTime"]
+
+  "0x00158d00041a3bfe":
+    name: "bedroom window"
+    model: MCCGQ11LM
+    model_id: "lumi.sensor_magnet.aq2"
+    manufacturer: "LUMI"
+    appVersion: 3
+    swBuildId: "3000-0001"
+    dateCode: "20161128"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genOnOff"]
+        output_clusters: ["65535", "genBasic", "genGroups"]
+
+  "0xa4c13869ef746e93":
+    name: "bedroom window weather"
+    model: IH-K009
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_akqdg6g7"
+    appVersion: 70
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genPowerCfg", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genIdentify", "genOta", "genTime"]
+
+  "0xa4c13861d5eebaab":
+    name: "dryer socket"
+    model: TS011F_plug_3
+    model_id: "TS011F"
+    manufacturer: "_TZ3000_gjnozsaz"
+    appVersion: 68
+    endpoints:
+      1:
+        reporting_evidence: polling_only_for_electrical_measurements
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]
+
+  "0xa4c138cbd86e46eb":
+    name: "entrance socket"
+    model: TS011F_plug_1
+    model_id: "TS011F"
+    manufacturer: "_TZ3000_w0qqde0g"
+    appVersion: 78
+    swBuildId: "1.0.14"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]
+
+  "0x00158d00012a781d":
+    name: "hallway corridor switch"
+    model: WXKG03LM_rev2
+    model_id: "lumi.remote.b186acn01"
+    manufacturer: "LUMI"
+    appVersion: 9
+    swBuildId: "3000-0001"
+    dateCode: "20180809"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genMultistateInput", "genOta"]
+        output_clusters: ["65535", "genBasic", "genGroups", "genIdentify", "genMultistateInput", "genOta", "genScenes"]
+      2:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genIdentify", "genMultistateInput"]
+        output_clusters: ["genGroups", "genIdentify", "genMultistateInput", "genScenes"]
+      3:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genAnalogInput", "genIdentify"]
+        output_clusters: ["genAnalogInput", "genGroups", "genIdentify", "genScenes"]
+
+  "0x00158d000454de0a":
+    name: "hallway entrance switch"
+    model: WXKG03LM_rev2
+    model_id: "lumi.remote.b186acn01"
+    manufacturer: "LUMI"
+    appVersion: 9
+    swBuildId: "3000-0001"
+    dateCode: "20180809"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genMultistateInput", "genOta"]
+        output_clusters: ["65535", "genBasic", "genGroups", "genIdentify", "genMultistateInput", "genOta", "genScenes"]
+      2:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genIdentify", "genMultistateInput"]
+        output_clusters: ["genGroups", "genIdentify", "genMultistateInput", "genScenes"]
+      3:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genAnalogInput", "genIdentify"]
+        output_clusters: ["genAnalogInput", "genGroups", "genIdentify", "genScenes"]
+
+  "0x00158d00046514c5":
+    name: "hallway living switch"
+    model: WXKG03LM_rev2
+    model_id: "lumi.remote.b186acn01"
+    manufacturer: "LUMI"
+    appVersion: 9
+    swBuildId: "3000-0001"
+    dateCode: "20180809"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genMultistateInput", "genOta"]
+        output_clusters: ["65535", "genBasic", "genGroups", "genIdentify", "genMultistateInput", "genOta", "genScenes"]
+      2:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genIdentify", "genMultistateInput"]
+        output_clusters: ["genGroups", "genIdentify", "genMultistateInput", "genScenes"]
+      3:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genAnalogInput", "genIdentify"]
+        output_clusters: ["genAnalogInput", "genGroups", "genIdentify", "genScenes"]
+
+  "0x00158d0001922ce9":
+    name: "kitchen heat"
+    model: SPZB0001
+    model_id: "SPZB0001"
+    manufacturer: "Eurotronic"
+    appVersion: 18
+    swBuildId: "18181120"
+    dateCode: "20190408"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["genBasic", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+        output_clusters: ["genBasic", "genGroups", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+
+  "0xa4c1381529fb2ebb":
+    name: "kitchen weather"
+    model: WSD500A
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_xr3htd96"
+    appVersion: 70
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genPowerCfg", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genIdentify", "genOta", "genTime"]
+
+  "0x540f57fffe19e9f3":
+    name: "lifx socket"
+    model: TS011F_plug_3
+    model_id: "TS011F"
+    manufacturer: "_TZ3000_dpo1ysak"
+    appVersion: 69
+    endpoints:
+      1:
+        reporting_evidence: polling_only_for_electrical_measurements
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]
+
+  "0x00158d0004570435":
+    name: "living double switch"
+    model: WXKG02LM_rev2
+    model_id: "lumi.remote.b286acn01"
+    manufacturer: "LUMI"
+    appVersion: 9
+    swBuildId: "3000-0001"
+    dateCode: "20180809"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genMultistateInput", "genOta"]
+        output_clusters: ["65535", "genBasic", "genGroups", "genIdentify", "genMultistateInput", "genOta", "genScenes"]
+      2:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genIdentify", "genMultistateInput"]
+        output_clusters: ["genGroups", "genIdentify", "genMultistateInput", "genScenes"]
+      3:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genAnalogInput", "genIdentify"]
+        output_clusters: ["genAnalogInput", "genGroups", "genIdentify", "genScenes"]
+
+  "0x00158d000192dd3e":
+    name: "living heat"
+    model: SPZB0001
+    model_id: "SPZB0001"
+    manufacturer: "Eurotronic"
+    appVersion: 18
+    swBuildId: "18181120"
+    dateCode: "20190408"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["genBasic", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+        output_clusters: ["genBasic", "genGroups", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+
+  "0xa4c138196b4c3f43":
+    name: "living heater weather"
+    model: WSD500A
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_xr3htd96"
+    appVersion: 70
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genPowerCfg", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genIdentify", "genOta", "genTime"]
+
+  "0xa4c138805b323a5b":
+    name: "living weather"
+    model: IH-K009
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_akqdg6g7"
+    appVersion: 70
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genPowerCfg", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genIdentify", "genOta", "genTime"]
+
+  "0xa4c138226e20ffff":
+    name: "living window weather"
+    model: SNZB-02B
+    model_id: "SNZB-02B"
+    manufacturer: "SONOFF"
+    appVersion: 32
+    swBuildId: "1.0.5"
+    dateCode: "20260516"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["customClusterEwelink", "genBasic", "genIdentify", "genPollCtrl", "genPowerCfg", "manuSpecificAmazonWWAH", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genOta", "genTime"]
+
+  "0x00158d0001922d22":
+    name: "office heat"
+    model: SPZB0001
+    model_id: "SPZB0001"
+    manufacturer: "Eurotronic"
+    appVersion: 18
+    swBuildId: "18181120"
+    dateCode: "20190408"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["genBasic", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+        output_clusters: ["genBasic", "genGroups", "genIdentify", "genOta", "genPowerCfg", "genTime", "hvacThermostat"]
+
+  "0xa4c138d7bd6548ba":
+    name: "office heater weather"
+    model: TH02Z
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_fllyghyj"
+    appVersion: 69
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genPowerCfg", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genIdentify", "genOta", "genTime"]
+
+  "0x00158d00028f7fb5":
+    name: "office switch"
+    model: WXKG03LM_rev2
+    model_id: "lumi.remote.b186acn01"
+    manufacturer: "LUMI"
+    appVersion: 8
+    swBuildId: "3000-0001"
+    dateCode: "20180525"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genMultistateInput", "genOta"]
+        output_clusters: ["65535", "genBasic", "genGroups", "genIdentify", "genMultistateInput", "genOta", "genScenes"]
+      2:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genIdentify", "genMultistateInput"]
+        output_clusters: ["genGroups", "genIdentify", "genMultistateInput", "genScenes"]
+      3:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genAnalogInput", "genIdentify"]
+        output_clusters: ["genAnalogInput", "genGroups", "genIdentify", "genScenes"]
+
+  "0xa4c138edf0196e4f":
+    name: "office weather"
+    model: IH-K009
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_akqdg6g7"
+    appVersion: 70
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genPowerCfg", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genIdentify", "genOta", "genTime"]
+
+  "0x00158d0004237aad":
+    name: "office window left"
+    model: MCCGQ11LM
+    model_id: "lumi.sensor_magnet.aq2"
+    manufacturer: "LUMI"
+    appVersion: 3
+    swBuildId: "3000-0001"
+    dateCode: "20161128"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genOnOff"]
+        output_clusters: ["65535", "genBasic", "genGroups"]
+
+  "0x00158d0004240973":
+    name: "office window right"
+    model: MCCGQ11LM
+    model_id: "lumi.sensor_magnet.aq2"
+    manufacturer: "LUMI"
+    appVersion: 3
+    swBuildId: "3000-0001"
+    dateCode: "20161128"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genOnOff"]
+        output_clusters: ["65535", "genBasic", "genGroups"]
+
+  "0xa4c138ad2768cbf6":
+    name: "office window weather"
+    model: IH-K009
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_akqdg6g7"
+    appVersion: 70
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genPowerCfg", "msRelativeHumidity", "msTemperatureMeasurement"]
+        output_clusters: ["genIdentify", "genOta", "genTime"]
+
+  "0x00158d0001e7a12b":
+    name: "pc button"
+    model: WXKG11LM
+    model_id: "lumi.remote.b1acn01"
+    manufacturer: "LUMI"
+    appVersion: 2
+    swBuildId: "3000-0001"
+    dateCode: "20180525"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genBasic", "genIdentify", "genMultistateInput"]
+        output_clusters: ["genBasic"]
+
+  "0x540f57fffe1667a2":
+    name: "pc socket"
+    model: TS011F_plug_3
+    model_id: "TS011F"
+    manufacturer: "_TZ3000_dpo1ysak"
+    appVersion: 69
+    endpoints:
+      1:
+        reporting_evidence: polling_only_for_electrical_measurements
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]
+
+  "0xcc86ecfffe4e9bc0":
+    name: "poster socket"
+    model: TS0121_plug
+    model_id: "TS0121"
+    manufacturer: "_TZ3000_8nkb7mof"
+    appVersion: 66
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]
+
+  "0x00158d0001eb9b32":
+    name: "sonos button"
+    model: WXKG12LM
+    model_id: "lumi.sensor_switch.aq3"
+    manufacturer: "LUMI"
+    appVersion: 5
+    endpoints:
+      1:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: []
+
+  "0xa4c138ace79d4f0d":
+    name: "sonos front socket"
+    model: NAS-WR01B
+    model_id: "TS011F"
+    manufacturer: "_TZ3000_gjnozsaz"
+    appVersion: 192
+    swBuildId: "3.0.0"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]
+
+  "0xa4c1380bba7bd294":
+    name: "sonos rear socket"
+    model: TS011F_plug_3
+    model_id: "TS011F"
+    manufacturer: "_TZ3000_gjnozsaz"
+    appVersion: 68
+    endpoints:
+      1:
+        reporting_evidence: polling_only_for_electrical_measurements
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]
+
+  "0x00158d000171876f":
+    name: "toilet switch"
+    model: WXKG03LM_rev2
+    model_id: "lumi.remote.b186acn01"
+    manufacturer: "LUMI"
+    appVersion: 9
+    swBuildId: "3000-0001"
+    dateCode: "20180809"
+    endpoints:
+      1:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["65535", "genBasic", "genIdentify", "genMultistateInput", "genOta"]
+        output_clusters: ["65535", "genBasic", "genGroups", "genIdentify", "genMultistateInput", "genOta", "genScenes"]
+      2:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genIdentify", "genMultistateInput"]
+        output_clusters: ["genGroups", "genIdentify", "genMultistateInput", "genScenes"]
+      3:
+        reporting_evidence: event_and_checkin_configuration_unverified
+        input_clusters: ["genAnalogInput", "genIdentify"]
+        output_clusters: ["genAnalogInput", "genGroups", "genIdentify", "genScenes"]
+
+  "0xa4c1384cac03c4d4":
+    name: "tv socket"
+    model: TS011F_plug_1
+    model_id: "TS011F"
+    manufacturer: "_TZ3000_w0qqde0g"
+    appVersion: 78
+    swBuildId: "1.0.14"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]
+
+  "0xa4c138f28ef03998":
+    name: "washing machine socket"
+    model: TS011F_plug_3
+    model_id: "TS011F"
+    manufacturer: "_TZ3000_w0qqde0g"
+    appVersion: 68
+    endpoints:
+      1:
+        reporting_evidence: polling_only_for_electrical_measurements
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]
+
+  "0xb4e3f9fffe07b4c2":
+    name: "weather squared display"
+    model: LCZ030
+    model_id: "TS0201"
+    manufacturer: "_TZ3000_qaaysllp"
+    appVersion: 68
+    endpoints:
+      1:
+        reporting_evidence: configuration_unverified
+        input_clusters: ["genBasic", "genPowerCfg", "manuSpecificTuya2", "msIlluminanceMeasurement"]
+        output_clusters: ["genOta", "genTime"]
+      2:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: []
+
+  "0xa4c1382c1c02a24d":
+    name: "wifi mesh socket"
+    model: TS011F_plug_1
+    model_id: "TS011F"
+    manufacturer: "_TZ3000_w0qqde0g"
+    appVersion: 80
+    swBuildId: "1.1.0"
+    endpoints:
+      1:
+        reporting_evidence: saved_rules
+        input_clusters: ["57344", "genBasic", "genGroups", "genIdentify", "genOnOff", "genScenes", "haElectricalMeasurement", "manuSpecificTuya3", "seMetering"]
+        output_clusters: ["genOta", "genTime"]
+      242:
+        reporting_evidence: no_advertised_input_clusters
+        input_clusters: []
+        output_clusters: ["greenPower"]

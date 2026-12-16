@@ -1,0 +1,12 @@
+[Unit]
+Description=Reconcile Zigbee telemetry reporting on interview and audit saved settings hourly
+
+[Service]
+ExecStart=%h/raspi/py/influx/venv/bin/python %h/raspi/zigbee2mqtt/apply_telemetry_policy.py --policy %h/raspi/telemetry-policy.yaml --apply --watch
+Restart=on-failure
+RestartSec=30
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

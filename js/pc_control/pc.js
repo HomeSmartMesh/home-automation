@@ -1,56 +1,24 @@
 const fs = require('fs');
 const {logger} = require('./logger.js')
 const mqtt = require('./mqtt.js')
-const http = require('http')
+const PcPower = require('./pc_power.js')
 const config = JSON.parse(fs.readFileSync(__dirname+'/config.json'))
 
-let count_low = 0
-let pc_reley_status = "nothing"
+const zigbeeBase = config.status.pc.split('/')[0]
+const pcObservationTopic = `${zigbeeBase}/pc-observation`
+const bridgeStateTopic = `${zigbeeBase}/bridge/state`
+const ephemeral = {qos: 0, retain: false}
+const pc = new PcPower({
+  sendState: (state) => mqtt.publish(config.control.pc, JSON.stringify({state}), ephemeral),
+  readRelay: () => mqtt.publish(`${config.status.pc}/get`, '{"state":""}', ephemeral),
+  logger,
+})
+
 let retro_light_status = "nothing"
 let retro_dimmer_status = {"alive":false,"list":[0,0,0,0,0,0,0,0]}
 
 let auto_on_off = true
 let sonos_off = true
-
-//z2m echoes a burst of stale state:"ON" messages after an OFF, which can re-trigger the countdown within ms
-const shutdown_cooldown_ms = 60*1000
-let last_shutdown_ms = 0
-
-function pc_shutdown(){
-  logger.info(`pc> shutting down`)
-  mqtt.publish(config.control.pc,'{"state":"OFF"}')
-}
-
-function call_low(){
-  if(count_low < 10){
-    count_low++
-    logger.debug(`pc> count down ${count_low}`)
-  }else{
-    if(pc_reley_status == "ON"){
-      const since_shutdown = Date.now() - last_shutdown_ms
-      if(since_shutdown > shutdown_cooldown_ms){
-        pc_shutdown()
-        last_shutdown_ms = Date.now()
-        count_low = 0
-      }else{
-        logger.verbose(`pc> shutdown skipped, last one ${since_shutdown} ms ago`)
-      }
-    }
-    //else do nothing skip counting the off time, as it might be long - saving energy
-  }
-}
-
-function call_high(){
-  count_low = 0;
-}
-
-//------------------ main ------------------
-logger.info('pc control with shutdown capability started')
-logger.info('test info')
-logger.verbose('test verbose')
-logger.debug('test debug')
-logger.silly('test silly')
-mqtt.start()
 
 function retro_light(topic,message){
   if(message.hasOwnProperty("click")){
@@ -81,9 +49,10 @@ function retro_light(topic,message){
 }
 
 function sonos_button(topic,message){
-  if(message.hasOwnProperty("click")){
-    logger.verbose(`sonos> ${topic} : click = ${message.click}`)
-    if(message.click == "single"){
+  const action = message.action ?? message.click
+  if(action !== undefined){
+    logger.verbose(`sonos> ${topic} : action = ${action}`)
+    if(action == "single"){
       if(sonos_off){
         logger.info(`sonos> switching on`)
         mqtt.publish(config.control.sonos_front,'{"state":"ON"}')
@@ -99,23 +68,9 @@ function sonos_button(topic,message){
   }
 }
 
-function pc_button(topic,message){
-  //when user interacts, reset automation counter
-  count_low = 0
-  if(message.hasOwnProperty("click")){
-    logger.verbose(`pc> ${topic} : click = (${message.click})`)
-    if(message.click == "single"){
-      if(pc_reley_status == "ON"){
-        logger.info(`pc> is on and click => shutting off`)
-        mqtt.publish(config.control.pc,'{"state":"OFF"}')
-      }else if(pc_reley_status == "OFF"){
-        logger.info(`pc> is off and click => turning on`)
-        mqtt.publish(config.control.pc,'{"state":"ON"}')
-      }
-      else{
-        logger.error(`No state in pc_reley_status : ${pc_reley_status}`)
-      }
-    }
+function pc_button(message, retained){
+  if(!retained && (message.action ?? message.click) === "single"){
+    pc.requestOn('single button press')
   }
 }
 
@@ -124,8 +79,7 @@ function office_chair_vibration(topic,message){
     logger.verbose(`pc> ${topic} : action = ${message.action}`)
     if((message.action == "tilt") || (message.action == "vibration")){
       if(auto_on_off){
-        logger.info(`pc> chair moved - auto_on_off => switching on`)
-        mqtt.publish(config.control.pc,'{"state":"ON"}')
+        pc.requestOn('chair moved')
       }else{
         logger.info(`pc> chair moved - but auto_on_off false => No action taken`)
       }
@@ -135,20 +89,16 @@ function office_chair_vibration(topic,message){
 
 mqtt.Emitter.on('mqtt',(data)=>{
   try{
-    if(data.topic == config.status.pc){
-      const jvals = JSON.parse(data.msg)
-      pc_reley_status = jvals.state
-      logger.debug(`pc_reley_status updated to ${pc_reley_status}`)
-      if(jvals.power <10){
-        call_low()
-      }else{
-        call_high()
-      }
+    if(data.topic == pcObservationTopic){
+      pc.observe(JSON.parse(data.msg), data.retained)
+    }else if(data.topic == bridgeStateTopic){
+      pc.reset()
+      if(JSON.parse(data.msg).state === 'online') pc.checkRelay(Date.now())
     }else if(data.topic == "lzig/pc button"){
-      pc_button(data.topic,JSON.parse(data.msg))
+      pc_button(JSON.parse(data.msg), data.retained)
     }else if(data.topic == "lzig/sonos button"){
       sonos_button(data.topic,JSON.parse(data.msg))
-    }else if(data.topic == "lzig/office chair vibration"){
+    }else if(data.topic == "lzig/office chair vibration" && !data.retained){
       office_chair_vibration(data.topic,JSON.parse(data.msg))
     }else if(data.topic == config.status.retro_light_relay){
       retro_light(data.topic,data.msg)
@@ -162,8 +112,7 @@ mqtt.Emitter.on('mqtt',(data)=>{
   }
 })
 
-//winston has it
-//process.on('uncaughtException', (err) => {
-//  console.error('There was an uncaught error', err)
-//  process.exit(1) //mandatory (as per the Node docs)
-//})
+mqtt.Emitter.on('disconnected', () => pc.reset())
+mqtt.Emitter.on('subscribed', () => pc.checkRelay(Date.now()))
+logger.info('pc control started with ON-only button and fresh-power cutoff')
+mqtt.start([pcObservationTopic, bridgeStateTopic])

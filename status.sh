@@ -12,7 +12,15 @@ check_service "hue"
 check_service "telegraf"
 check_service "zigbee2mqtt"
 check_service "bathroom"
-check_service "influx_mqtt"
+if [ "$(hostname -s)" = "silent" ]; then
+    if systemctl --user is-active --quiet influx_mqtt.service; then
+        echo "influx_mqtt user service is running"
+    else
+        echo "influx_mqtt user service is inactive"
+    fi
+else
+    check_service "influx_mqtt"
+fi
 check_service "lifx"
 check_service "roll"
 check_service "watchbots"

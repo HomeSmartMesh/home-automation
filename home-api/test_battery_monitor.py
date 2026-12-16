@@ -29,7 +29,8 @@ class BatteryMonitorTest(unittest.TestCase):
         return next(device for device in self.monitor.snapshot(hue)["devices"] if device["name"] == name)
 
     def test_inventory_and_zigbee_observation_persistence(self):
-        self.assertEqual(len(self.monitor.devices), 43)
+        self.assertNotIn("thread", {device["transport"] for device in self.monitor.devices})
+        self.assertEqual(self.device("bathroom weather")["model"], "SNZB-02B")
         self.monitor.observe("lzig/kitchen weather", {"battery": 0, "voltage": 2830}, False)
         observed = self.now
         self.now += 60
@@ -44,14 +45,9 @@ class BatteryMonitorTest(unittest.TestCase):
         self.now += CONTACT_TTL
         self.assertFalse(self.device("kitchen weather")["fresh"])
 
-    def test_thread_voltage_and_zigbee_retained_payload(self):
+    def test_zigbee_retained_payload_does_not_set_contact(self):
         self.monitor.observe("lzig/kitchen weather", {"battery": 41}, True)
         self.assertIsNone(self.device("kitchen weather")["lastSeenAt"])
-        self.monitor.observe("thread_tags/sensortag03/env", {"voltage": -0.028}, False)
-        self.assertIsNone(self.device("sensortag03")["voltageV"]["value"])
-        self.monitor.observe("thread_tags/sensortag03/env", {"voltage": 2.94}, False)
-        self.assertEqual(self.device("sensortag03")["voltageV"]["value"], 2.94)
-        self.assertIsNone(self.device("sensortag03")["cell"])
 
     def test_hue_match_survives_resource_renumbering_and_disconnection(self):
         accessory = {

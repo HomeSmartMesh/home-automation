@@ -10,10 +10,12 @@ import cfg
 from time import sleep
 import socket
 import json
+import re
 from mqtt import mqtt_start
 import dateutil.parser
 from dotenv import load_dotenv
 import utils as utl
+from telemetry_storage import TelemetryStorage
 
 def name_room(name):
     text = name.lower()
@@ -255,12 +257,24 @@ def construct_thread_tags(topic_parts,payload):
         }
     return data_point
 
-def construct_lzig(topic_parts,payload):
+def construct_lzig(topic_parts,payload,retained=False):
     if(len(topic_parts) != 2):
         return
     data_point = None
     name = topic_parts[1]
     fields = json.loads(payload)
+    energy_field = devices.get("zigbee_energy_fields", {}).get(name)
+    if energy_field and fields.get("energy") is None:
+        energy = fields.get(energy_field)
+        if type(energy) in (int, float) and energy >= 0:
+            fields["energy"] = energy
+    if telemetry and name in telemetry.contact_names:
+        fields.pop("contact", None)
+    if "contact" in fields:
+        last_seen = fields.get("last_seen")
+        if (type(fields["contact"]) is not bool or retained
+                or (last_seen and not last_seen_fresh(last_seen))):
+            del fields["contact"]
     check_allowed_fields(fields)
     check_all_types(fields)
     if(check_last_seen_discard(fields,name)):
@@ -275,7 +289,7 @@ def construct_lzig(topic_parts,payload):
         measurement = "socket"
     elif("current_heating_setpoint" in fields):
         measurement = "heating"
-    elif("linkquality" in fields):
+    elif("linkquality" in fields or "contact" in fields):
         measurement = "network"
     else:
         return None
@@ -336,8 +350,22 @@ def construct_generic(topic_parts,payload):
 def mqtt_on_message(client, userdata, msg):
     topic_parts = msg.topic.split('/')
     try:
+        if telemetry and telemetry.consume(msg):
+            return
         post = None
         payload = msg.payload.decode('utf-8')
+        if topic_parts[:2] == ["lzig", "battery-observation"]:
+            if len(topic_parts) != 3 or msg.retain or not re.fullmatch(r"0x[0-9a-f]{16}", topic_parts[2]):
+                return
+            data = json.loads(payload)
+            voltage, stamp = data.get("voltage"), data.get("observedAt")
+            now_ms = int(datetime.datetime.now().timestamp() * 1000)
+            if (type(voltage) is int and 1000 <= voltage <= 20000 and
+                    type(stamp) is int and now_ms - 60_000 <= stamp <= now_ms + 2000):
+                point = (Point("battery_observation").tag("group", "lzig").tag("name", topic_parts[2])
+                         .field("voltage", voltage).time(stamp, WritePrecision.MS))
+                write_api.write(bucket=bucket, org=org, record=point)
+            return
         if(topic_parts[0] == "shellies"):
             post = construct_shellies(msg.topic,payload)
         elif(topic_parts[0] == "nrf"):
@@ -345,7 +373,7 @@ def mqtt_on_message(client, userdata, msg):
         elif(topic_parts[0] == "thread_tags"):
             post = construct_thread_tags(topic_parts,payload)
         elif(topic_parts[0] == "lzig"):
-            post = construct_lzig(topic_parts,payload)
+            post = construct_lzig(topic_parts,payload,retained=msg.retain)
         elif(topic_parts[0] == "esphome"):
             post = construct_esphome(topic_parts,payload)
         else:
@@ -372,11 +400,23 @@ write_client = InfluxDBClient(  url=config["influxdb"]["url"],
                             org=org)
 write_api = write_client.write_api(write_options=SYNCHRONOUS)
 
+def telemetry_tags(point):
+    add_room(point)
+    add_device_model(point)
+    add_function(point)
+
+policy_path = os.path.join(root_path, 'telemetry-policy.yaml')
+telemetry = TelemetryStorage(utl.load_yaml(policy_path),
+                             lambda points: write_api.write(bucket=bucket, org=org, record=points),
+                             telemetry_tags) if os.path.isfile(policy_path) else None
+
 # -------------------- Mqtt Client -------------------- 
 #will start a separate thread for looping
 clientMQTT = mqtt_start(config,mqtt_on_message,True)
 
 while(True):
-    sleep(10)
+    sleep(3)
+    if telemetry:
+        telemetry.flush()
     #The MQTT keeps looping on a thead
     #All there is to do here is not to exit

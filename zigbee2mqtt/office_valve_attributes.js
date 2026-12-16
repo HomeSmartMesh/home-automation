@@ -14,7 +14,7 @@ const TEMPERATURE_FIELDS = {
 };
 
 module.exports = class OfficeValveAttributes {
-    constructor(zigbee, mqtt, state, publishEntityState, eventBus, settings, logger) {
+    constructor(zigbee, mqtt, state, publishEntityState, eventBus, enableDisableExtension, restartCallback, addExtension, settings, logger) {
         this.mqtt = mqtt;
         this.eventBus = eventBus;
         this.logger = logger;
@@ -76,7 +76,7 @@ module.exports = class OfficeValveAttributes {
     }
 
     publish(field, reading, baseTopic) {
-        this.mqtt.publish(`${baseTopic}/${field}`, JSON.stringify(reading), { retain: true })
+        this.mqtt.publish(`${baseTopic}/${field}`, JSON.stringify(reading), { clientOptions: { retain: true } })
             .catch((error) => this.logger.warning(`Eurotronic valve diagnostics: ${error.message}`));
     }
 };

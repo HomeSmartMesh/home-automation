@@ -1,4 +1,10 @@
 #!/bin/bash
+
+if [[ ${1:-} != --enable-thread ]]; then
+    echo "Thread is dormant. Use --enable-thread only when commissioning a Thread network." >&2
+    exit 2
+fi
+
 # -------- install openthread if not available -------- 
 # needed for thread_tags
 if [ -x "$(command -v ot-ctl)" ]; then

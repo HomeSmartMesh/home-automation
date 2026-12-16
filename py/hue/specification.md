@@ -60,7 +60,7 @@ Any new command for a room cancels that room's pending switch-off. Pending timer
 | `bedroom double switch`, right (any action) | bedroomtop OFF + `poster socket` TOGGLE | | |
 | `bedroom switch`, `bed light button` (any action) | bedroomtop OFF + `poster socket` TOGGLE | | |
 | `bathroom double switch`, right | bathroom TOGGLE | BRIGHT | DIM |
-| `office switch`, `office light button` | curtain on → main+curtain off, `lifx socket` OFF. Otherwise main 255, curtain 100, socket ON | | curtain 1, main off |
+| `office switch` | curtain on → main+curtain off, `lifx socket` OFF. Otherwise main 255, curtain 100, socket ON | | curtain 1, main off |
 | `hallway entrance/living/corridor switch` (`light_list_clicks`) | fade-out → MID. First light on → OFF. Otherwise MID | BRIGHT | DIM |
 | `toilet switch` (`light_list_clicks`) | same as hallway | | |
 | Switch listed in a room's `switches` (e.g. `poster socket`) | its `state` is recorded in `states` | | |

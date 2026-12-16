@@ -16,7 +16,9 @@ The service reacts to Zigbee buttons, sensors and smart sockets (via zigbee2mqtt
 | Sonos front and rear speakers | `sonos front socket`, `sonos rear socket` |
 | Retro light | Shelly relay (on/off) and ESP dimmer (brightness) |
 
-Topic names are configured in `config.json`.
+Topic names are configured in `config.json`. The PC and Sonos button handlers read Zigbee2MQTT `action` from the existing device topics and fall back to the legacy `click` field when `action` is absent.
+
+The Zigbee2MQTT extension `zigbee2mqtt/pc_socket_observation.js` publishes unretained relay and power observations on `lzig/pc-observation` from endpoint 1 of the Office PC socket. The controller checks relay freshness using `lzig/pc socket/get` and sends PC commands without queuing them through a disconnect. If the observer is unavailable, the button can still request ON and automatic cutoff has no evidence to act.
 
 ## 2. Environment facts
 
@@ -24,7 +26,7 @@ These were measured on 2026-09-19 from InfluxDB history (bucket `mqtt`, measurem
 
 | ID | Fact | Evidence |
 |---|---|---|
-| ENV-1 | The PC socket reports power as either **0 W or at least 40 W**, never in between. The PC draws 40 W or more whenever it is running. | 551,901 samples in 2026 |
+| ENV-1 | The PC socket reports power as either **0 W or at least 40 W**, never in between. In this measured history the PC drew at least 40 W while running. | 551,901 samples in 2026 |
 | ENV-2 | A sleeping PC and a switched-off PC can't be told apart by power alone. Both are expected to read 0 W (see ENV-1). | follows from ENV-1 |
 | ENV-3 | The socket publishes its full state (state, power, voltage, …) on every report. A message can carry an **old power value** that was already published. | payload inspection |
 | ENV-4 | When idle, the socket reports every ~40–60 s. | median gap 38 s |
@@ -37,9 +39,9 @@ These were measured on 2026-09-19 from InfluxDB history (bucket `mqtt`, measurem
 
 | ID | Requirement | Status |
 |---|---|---|
-| PC-1 | A single click on `pc button` toggles the PC socket: ON if it is off, OFF if it is on. | met |
-| PC-2 | If the socket state is unknown (no report received yet), a click does not switch anything and an error is logged. | met |
-| PC-3 | Any manual action restarts the automatic-off logic from zero. | met |
+| PC-1 | A non-retained single press on `pc button` sends a literal ON request. This is safe with the relay ON, OFF, or unknown. | met |
+| PC-2 | A press sends ON without waiting for relay history. It logs the request and a fresh Zigbee relay observation confirms ON. | met |
+| PC-3 | Every ON request from the button clears idle evidence and starts a new startup grace on confirmed ON. | met |
 
 ### 3.2 Automatic on
 
@@ -54,22 +56,22 @@ Goal: cut mains power to the PC once it has really stopped using power (shut dow
 
 | ID | Requirement | Status |
 |---|---|---|
-| PC-20 | While the socket is ON, the PC counts as **idle** when its power is below the ghost threshold (**10 W**). Per ENV-1, any threshold between 1 and 40 W behaves the same. | met |
-| PC-21 | The socket is switched OFF once the PC has been idle **continuously for the ghost timeout (7 min)**, measured in **wall-clock time**. | **gap**: the code counts 11 consecutive low messages instead. Because of ENV-4 and ENV-5, that takes anywhere from under a second to many minutes (typically ~7 min). |
+| PC-20 | Auto-off uses fresh, valid numeric power below 10 W in a confirmed ON session. | met |
+| PC-21 | Auto-off requires seven wall-clock minutes of continuous observed idle. A gap over 90 seconds clears idle evidence. | met |
 | PC-22 | A reading of at least 10 W restarts the idle time. | met |
-| PC-23 | Repeated messages, echoes and bursts (ENV-3, ENV-5) must not shorten the ghost timeout. | **gap**: every message counts as a sample |
-| PC-24 | **Startup grace:** after the socket turns ON, it is not switched off automatically for **120 s**, however the socket turned on (button, chair, Home Assistant, power-outage recovery). This covers ENV-6. | **gap**: no grace period. This caused 9 recorded cut-offs 11–70 s after a turn-on, including 2026-09-19 12:36:33 and 12:37:34. |
+| PC-23 | Only actual endpoint power frames count. Retained MQTT messages, delayed observations and cached values in merged socket state cannot start or confirm idle. | met |
+| PC-24 | With each newly confirmed ON session or ON request, the controller waits 120 seconds before starting to collect idle evidence. | met |
 | PC-25 | **Cooldown:** after an automatic cut-off, no further automatic cut-off is issued for **60 s**. | met (added 2026-09-19 after the double cut on 2026-08-30 17:40:02/03) |
-| PC-26 | If the socket still reports ON and idle after the cooldown (the OFF command was lost), the cut-off is retried. | met |
-| PC-27 | The time spent OFF is not tracked. Turning the socket back ON starts a new session (see PC-24). | **gap**: the internal counter stays at its limit while off, and only a button click resets it. A turn-on from another source (chair, HA) is cut at the first low report. |
-| PC-28 | Every automatic cut-off is logged at info level with the reason: how long the PC was idle and the last power reading. | **gap**: only "shutting down" is logged; the countdown is logged at debug level only |
+| PC-26 | After an unconfirmed cut-off, the controller waits at least 60 seconds and requires a new complete idle interval before retrying. | met |
+| PC-27 | An OFF report discards idle history. A new ON session starts at startup grace. | met |
+| PC-28 | An automatic cut-off is logged at info level with relay state, idle duration, and the most recent watts and reading age. | met |
 
 ### 3.4 State tracking
 
 | ID | Requirement | Status |
 |---|---|---|
-| PC-30 | The socket state (ON/OFF) comes from the socket's own reports. A report that has no state field leaves the known state unchanged. | **gap**: a report without a state field sets it to unknown |
-| PC-31 | A report without a power value leaves the idle time unchanged. It neither restarts it nor counts as idle. | **gap**: a missing power value restarts the idle time |
+| PC-30 | The relay state comes from actual on/off reports and read responses. Unknown or stale relay state prevents a cutoff. | met |
+| PC-31 | Missing, null, and invalid power do not contribute evidence. The maximum gap applies between valid observations. | met |
 
 ### 3.5 Open question
 
@@ -96,5 +98,5 @@ Goal: cut mains power to the PC once it has really stopped using power (shut dow
 |---|---|---|
 | OP-1 | Logs roll over to a new dated file every day. | **gap**: the file name is fixed when the service starts |
 | OP-2 | Topic names, the ghost threshold, the ghost timeout, the startup grace and the cooldown are set in `config.json`. | **gap**: topics are in config.json, but some topics and all the timing values are hard-coded |
-| OP-3 | Losing or regaining the MQTT connection is logged. | **gap**: the connection-lost handler is disabled |
-| OP-4 | Receiving a retained message again after a reconnect does not count as a new idle sample (follows from PC-21 and PC-23). | **gap** |
+| OP-3 | The service logs MQTT connect and disconnect and discards idle evidence on disconnect and Zigbee2MQTT state changes. | met |
+| OP-4 | Retained messages do not contribute idle evidence or replay PC button presses. | met |

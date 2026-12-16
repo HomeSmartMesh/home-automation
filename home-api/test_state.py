@@ -131,6 +131,46 @@ class SharedStateTest(unittest.TestCase):
         self.assertEqual(self.state.command("user", command["requestId"])["status"], "timed_out")
         self.assertTrue(self.state.snapshot()["light"]["on"]["value"])
 
+    def test_rooms_climate_observes_hallway_and_balcony_without_creating_thermostats(self):
+        self.state.broker_status(True)
+        self.state.observe("lzig/weather squared display", {"temperature": 19.4}, False)
+        self.state.observe("lzig/balcony weather", {"humidity": 76}, False)
+        self.state.observe("lzig/balcony weather", {"humidity": 120, "temperature": 7.2}, False)
+        snapshot = self.state.snapshot()
+        climates = {room["id"]: room for room in snapshot["roomClimate"]}
+        self.assertEqual(climates["hallway"]["temperatureC"]["value"], 19.4)
+        self.assertIsNone(climates["hallway"]["humidityPct"]["value"])
+        self.assertEqual(climates["balcony"]["humidityPct"]["value"], 76)
+        self.assertTrue(climates["balcony"]["temperatureC"]["fresh"])
+        self.assertEqual(climates["livingroom"]["temperatureC"], snapshot["heating"]["temperatureC"])
+        self.assertNotIn("hallway", {room["id"] for room in snapshot["heatingRooms"]})
+        self.assertNotIn("balcony", self.state.heating_by_id)
+        self.state.broker_status(False)
+        balcony = next(room for room in self.state.snapshot()["roomClimate"] if room["id"] == "balcony")
+        self.assertEqual(balcony["temperatureC"]["value"], 7.2)
+        self.assertFalse(balcony["temperatureC"]["fresh"])
+
+    def test_apertures_map_to_living_room_and_require_current_boolean_reports(self):
+        self.state.broker_status(True)
+        def rooms():
+            return {room["id"]: {contact["name"]: contact["closed"] for contact in room["contacts"]}
+                    for room in self.state.snapshot()["roomApertures"]}
+
+        self.assertEqual(set(rooms()), {"livingroom", "office", "bedroom", "kitchen"})
+        self.state.observe("lzig/balcony door", {"contact": False}, True)
+        self.state.observe("lzig/balcony window left", {"contact": 0}, False)
+        self.state.observe("lzig/balcony window right", {"contact": True, "last_seen": "1970-01-01T00:01:00Z"}, False)
+        self.assertTrue(all(reading["value"] is None for reading in rooms()["livingroom"].values()))
+        self.state.observe("lzig/balcony door", {"contact": False}, False)
+        self.state.observe("lzig/balcony window left", {"contact": True}, False)
+        self.state.observe("lzig/entrance door", {"contact": False}, False)
+        self.assertEqual(rooms()["livingroom"]["balcony window left"]["value"], True)
+        self.assertEqual(rooms()["livingroom"]["balcony door"]["value"], False)
+        self.assertTrue(rooms()["livingroom"]["balcony door"]["fresh"])
+        self.assertFalse(rooms()["livingroom"]["balcony window right"]["fresh"])
+        self.state.broker_status(False)
+        self.assertFalse(rooms()["livingroom"]["balcony door"]["fresh"])
+
     def test_humidity_uses_only_the_ambient_topic_and_tracks_its_own_observation(self):
         heating = self.config["heating"]
         topic = heating["ambient_topic"]
