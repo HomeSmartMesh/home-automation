@@ -17,12 +17,19 @@ SENSOR_AGE = 35 * MINUTE
 TRV_FIELDS = {"trv_mode", "valve_position", "pi_heating_demand", "current_heating_setpoint",
               "local_temperature", "window_override"}
 VERIFY = {"trv_mode": 1, "valve_position": 0}
+# A Spirit head can accept and read back position 0 without moving its motor. Driving it fully open
+# first makes it run its whole stroke to the closing stop. pi_heating_demand follows the motor.
+OPEN = {"trv_mode": 1, "valve_position": 255}
+OPEN_DEMAND = 80
+CLOSE_ATTEMPTS = 3
 LOGGER = logging.getLogger(__name__)
 
 
 class RadiatorHealth:
-    def __init__(self, base, rooms, heating, device_health, path, *, timeout=10, settle=2):
+    def __init__(self, base, rooms, heating, device_health, path, *, timeout=10, settle=2,
+                 motor_timeout=60):
         self.base = base
+        self.motor_timeout = motor_timeout
         self.rooms = rooms if base else {}
         self.heating = heating
         self.state = heating.state
@@ -237,7 +244,9 @@ class RadiatorHealth:
                     return {"status": "not_ready"}
                 record = self.records.setdefault(room, {})
                 status = record.get("action", {}).get("status")
-                if status in {"working", "verified"}:
+                # A verified close whose radiator stayed warm may be retried: a further full stroke is
+                # the only remote remedy known for a head that stopped short of its closing point.
+                if status == "working" or (status == "verified" and self.status(room)["thermal"] != "still_warm"):
                     return {"status": status}
                 record["action"] = {"status": "working", "startedAt": self.state.clock(),
                                     "radiatorC": self.evidence(room, self.state.clock()).get("radiatorC")}
@@ -267,9 +276,20 @@ class RadiatorHealth:
         )
         return observed()
 
+    def demand_after(self, room, since, accept):
+        ieee = self.rooms[room]["valve"]
+
+        def seen():
+            stamp, value = self.readings.get(ieee, {}).get("pi_heating_demand", (0, None))
+            return stamp >= since and value is not None and accept(value)
+
+        self.changed.wait_for(lambda: not self.state.broker_connected() or seen(), timeout=self.motor_timeout)
+        return seen()
+
     def close(self, room):
         outcome = "unverified"
         observed = {}
+        motor = {}
         try:
             with self.changed:
                 topic = self.device(room)
@@ -280,28 +300,40 @@ class RadiatorHealth:
                 if VERIFY.keys() - previous.keys():
                     outcome = "no_read_reply"
                     return
-                if previous == VERIFY:
-                    outcome, observed = "verified", previous
-                    return
-                started = self.state.clock()
                 if not self.can_close(room) or self.device(room) != topic:
                     outcome = "not_ready"
                     return
-                payload = {"valve_position": 0} if previous["trv_mode"] == 1 else VERIFY
-                if not self.state.publish(topic + "/set", payload):
+                # Always run the full stroke, even when the head already reads position 0.
+                opened_at = self.state.clock()
+                if not self.state.publish(topic + "/set", OPEN):
                     outcome = "failed"
                     return
+                motor["opened"] = self.demand_after(room, opened_at, lambda value: value >= OPEN_DEMAND)
+                # Once the open write is out, the close must be sent whatever happened above.
+                started = self.state.clock()
+                sent = False
+                for _ in range(CLOSE_ATTEMPTS):
+                    if self.state.publish(topic + "/set", {"valve_position": 0}):
+                        sent = True
+                        break
+                    self.changed.wait_for(lambda: False, timeout=self.settle or 0.01)
+                if not sent:
+                    LOGGER.error("Force close of %s left the valve commanded open", room)
+                    motor["leftOpen"] = True
+                    outcome = "failed"
+                    return
+                motor["closed"] = self.demand_after(room, started, lambda value: value == 0)
                 self.changed.wait_for(lambda: not self.state.broker_connected(), timeout=self.settle)
                 for _ in range(2):
                     observed = self.verify(room, topic, started, VERIFY)
                     if observed == VERIFY or not self.state.broker_connected():
                         break
-                outcome = "verified" if observed == VERIFY else "unverified"
+                outcome = "verified" if observed == VERIFY and motor["closed"] else "unverified"
         finally:
             try:
                 with self.changed:
                     action = self.records[room]["action"]
-                    action.update(status=outcome, readback=observed, finishedAt=self.state.clock())
+                    action.update(status=outcome, readback=observed, motor=motor, finishedAt=self.state.clock())
                     if outcome == "verified":
                         action["confirmedAt"] = action["finishedAt"]
                     self.save_observation()
