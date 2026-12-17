@@ -20,6 +20,12 @@ CONTACT = re.compile(
     r"cluster 'genOnOff', data '\{\"onOff\":([01])\}' from endpoint (\d+)"
 )
 BOUNDARY = re.compile(r"Device '(0x[0-9a-f]{16})' (?:joined|left)", re.I)
+# Zigbee2MQTT logs this for a new pairing, a re-pair and a requested reinterview.
+INTERVIEW_STARTED = re.compile(r"Interview for '(0x[0-9a-f]{16})' started", re.I)
+IEEE_NAME = re.compile(r"0x[0-9a-f]{16}$")
+CONTACT_SCAN_SECONDS = 60
+# The first scan reads what the journal still holds; later scans read only the new part.
+CONTACT_HISTORY_DAYS = 7
 FIELD_SAVE_SECONDS = 60
 # A polled field is late after this many missed polls. A reported field gets a small grace past its maximum.
 POLL_LATE_FACTOR = 4
@@ -176,6 +182,58 @@ class FieldObservations:
             return dict(self.fields.get(ieee) or {})
 
 
+class ContactHistory:
+    """Last real open or close report and last interview start of each contact sensor.
+
+    A check-in also carries the contact state, but only an On/Off report shows that the
+    sensor saw its magnet come or go. The journal keeps a few days, so this is saved.
+    """
+
+    def __init__(self, path=None):
+        self.path = path
+        self.lock = Lock()
+        self.devices = {}
+        self.scanned_to = None
+        if path:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data.get("devices"), dict):
+                    self.devices = data["devices"]
+                    self.scanned_to = data.get("scannedTo") if isinstance(data.get("scannedTo"), int) else None
+            except (OSError, ValueError, AttributeError):
+                pass
+
+    def record(self, transitions, interviews, scanned_to):
+        with self.lock:
+            for ieee, (at, closed) in transitions.items():
+                device = self.devices.setdefault(ieee, {})
+                if at >= (device.get("transition") or {}).get("at", 0):
+                    device["transition"] = {"at": at, "closed": closed}
+            for ieee, at in interviews.items():
+                device = self.devices.setdefault(ieee, {})
+                device["interviewAt"] = max(at, device.get("interviewAt") or 0)
+            self.scanned_to = scanned_to
+            if self.path:
+                temporary = self.path.with_suffix(".tmp")
+                try:
+                    temporary.write_text(json.dumps({"scannedTo": scanned_to, "devices": self.devices}),
+                                         encoding="utf-8")
+                    temporary.replace(self.path)
+                except OSError:
+                    print("Could not save contact history", flush=True)
+
+    def device(self, ieee):
+        with self.lock:
+            return dict(self.devices.get(ieee) or {})
+
+
+def contact_test_needed(history):
+    """True when the sensor was interviewed and has not reported an open or close since."""
+    interviewed = history.get("interviewAt")
+    transition = history.get("transition")
+    return bool(interviewed) and not (transition and transition["at"] >= interviewed)
+
+
 def input_cluster_count(device):
     return sum(len((endpoint.get("clusters") or {}).get("input") or ())
                for endpoint in (device.get("endpoints") or {}).values())
@@ -193,7 +251,7 @@ def expected_cluster_counts(registry):
 
 class DeviceHealth:
     def __init__(self, base_topic, database, inventory, parent_path=None, socket_monitors=(),
-                 policy=None, state_path=None, fields_path=None):
+                 policy=None, state_path=None, fields_path=None, contacts_path=None):
         self.base_topic = base_topic
         self.registry_topic = f"{base_topic}/bridge/devices" if base_topic else None
         self.map_topic = f"{base_topic}/bridge/response/networkmap" if base_topic else None
@@ -209,6 +267,7 @@ class DeviceHealth:
         self.attention_factor = ((policy or {}).get("health_field_contracts") or {}).get("attention_factor", 3)
         self.state_path = state_path
         self.observations = FieldObservations(fields_path)
+        self.contacts = ContactHistory(contacts_path)
         self.socket_rooms = {
             entry["topic"]: entry["room"] for entry in socket_monitors
             if entry.get("topic") and entry.get("room")
@@ -387,6 +446,7 @@ class DeviceHealth:
                 first, self.seeded = not self.seeded, True
             if first and self.base_topic:
                 Thread(target=self.seed_from_journal, args=(dict(self.registry),), daemon=True).start()
+                Thread(target=self.watch_contacts, daemon=True).start()
 
     def seed_from_journal(self, registry):
         names = {device.get("friendly_name"): ieee for ieee, device in registry.items()}
@@ -433,6 +493,61 @@ class DeviceHealth:
         covered = max(first or self.observations.since, int(time.time()) - SEED_HOURS * 3600)
         self.observations.seed(times, covered)
         print(f"Seeded {len(times)} field times from the bridge journal", flush=True)
+
+    def watch_contacts(self):
+        while True:
+            self.scan_contacts()
+            time.sleep(CONTACT_SCAN_SECONDS)
+
+    def scan_contacts(self, now=None):
+        """Record On/Off reports and interview starts of contact sensors from the bridge journal."""
+        now = int(time.time()) if now is None else now
+        with self.registry_lock:
+            registry = dict(self.registry or {})
+        sensors = {ieee for ieee, device in registry.items()
+                   if (device.get("definition") or {}).get("model") == CONTACT_MODEL}
+        names = {device.get("friendly_name"): ieee for ieee, device in registry.items()}
+        since = self.contacts.scanned_to
+        try:
+            result = subprocess.run(
+                ["journalctl", "-u", "zigbee2mqtt.service", "--no-pager", "-o", "json",
+                 "--output-fields=MESSAGE",
+                 "--since", f"@{since - 60}" if since else f"{CONTACT_HISTORY_DAYS} days ago",
+                 "--grep", "cluster 'genOnOff'|Interview for '0x[0-9a-f]{16}' started"],
+                capture_output=True, text=True, timeout=120, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            print("Contact history was not read from the bridge journal", flush=True)
+            return False
+        if result.returncode not in (0, 1):  # 1: nothing matched
+            return False
+        transitions, interviews = {}, {}
+        for line in result.stdout.splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            message, stamp = entry.get("MESSAGE"), entry.get("__REALTIME_TIMESTAMP")
+            if isinstance(message, list):
+                try:
+                    message = bytes(message).decode(errors="replace")
+                except (TypeError, ValueError):
+                    continue
+            if not isinstance(message, str) or not isinstance(stamp, str) or not stamp.isdecimal():
+                continue
+            at = int(stamp) // 1_000_000
+            message = ANSI.sub("", message)
+            if started := INTERVIEW_STARTED.search(message):
+                ieee = started[1].lower()
+                if ieee in sensors:
+                    interviews[ieee] = max(interviews.get(ieee, 0), at)
+            elif contact := CONTACT.search(message):
+                # Before it is renamed, a new device is logged under its IEEE address.
+                ieee = names.get(contact[1]) or (contact[1].lower() if IEEE_NAME.match(contact[1]) else None)
+                if ieee in sensors and at >= transitions.get(ieee, (0,))[0]:
+                    transitions[ieee] = (at, contact[2] == "0")
+        self.contacts.record(transitions, interviews, now)
+        return True
 
     def load_parents(self):
         if self.parent_path:
@@ -632,6 +747,7 @@ class DeviceHealth:
             endpoints = device.get("endpoints") or {}
             interview = device.get("interview_state")
             contact = contacts.get(ieee)
+            history = self.contacts.device(ieee) if model == CONTACT_MODEL else {}
             last_seen = saved.get(ieee, {}).get("lastSeen")
             last_seen = int(last_seen / 1000) if isinstance(last_seen, (int, float)) and last_seen > 0 else None
             if contact:
@@ -655,6 +771,8 @@ class DeviceHealth:
                 status = "interview_incomplete"
             elif model == CONTACT_MODEL and last_seen is not None and now - last_seen > CONTACT_GRACE_SECONDS:
                 status = "overdue"
+            elif model == CONTACT_MODEL and contact_test_needed(history):
+                status = "contact_test_needed"
             elif any(field["stale"] for field in fields):
                 alive = last_seen is not None and now - last_seen < ALIVE_SECONDS
                 status = "reporting_stopped" if alive else "field_stale"
@@ -669,6 +787,9 @@ class DeviceHealth:
                 "clusterCount": input_cluster_count(device) if device else None,
                 "expectedClusterCount": cluster_targets.get(model) if device and device.get("type") != "Coordinator" else None,
                 "lastSeenAt": last_seen, "lastContactReport": contact, "status": status,
+                # The last On/Off report, apart from the state a check-in repeats.
+                "contactTransition": history.get("transition"),
+                "lastInterviewAt": history.get("interviewAt"),
                 "parent": topology["parents"].get(ieee) if device.get("type") == "EndDevice" else None,
                 "linkQuality": None if coordinator else qualities.get(ieee),
                 "fields": fields,

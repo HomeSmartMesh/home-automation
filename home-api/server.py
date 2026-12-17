@@ -287,6 +287,7 @@ def main():
         config.get("socket_monitors", ()), policy=telemetry_policy,
         state_path=Path(cache_path) if cache_path else None,
         fields_path=args.database.with_name("zigbee-fields.json"),
+        contacts_path=args.database.with_name("zigbee-contacts.json"),
     )
     heating = HeatingControl(state)
     radiators = RadiatorHealth(zigbee_base, config.get("radiator_health_rooms", {}), heating, device_health)

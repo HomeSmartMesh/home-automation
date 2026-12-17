@@ -239,5 +239,89 @@ class ReportingRecoveryTest(unittest.TestCase):
         self.assertEqual(self.snapshot(now + 5, now + 5)["configure"]["status"], "reporting_restored")
 
 
+class ContactTestTest(unittest.TestCase):
+    LEFT = "0x00158d000272623b"
+    DOOR = "0x00158d0002518c83"
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.folder = tempfile.TemporaryDirectory()
+        self.path = Path(self.folder.name, "contacts.json")
+        self.health = self.make()
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def make(self):
+        health = DeviceHealth("lzig", None, {}, contacts_path=self.path)
+        health.seeded = True  # No journal threads in tests.
+        left, door = device(self.LEFT, "MCCGQ11LM", FULL), device(self.DOOR, "MCCGQ11LM", FULL)
+        left["friendly_name"], door["friendly_name"] = "balcony window left", "balcony door"
+        plug = device("0xa4c1384cac03c4d4", "TS011F_plug_1", ["genOnOff"], "Router")
+        plug["friendly_name"] = "tv"
+        health.observe_registry([left, door, plug])
+        return health
+
+    @staticmethod
+    def journal(*lines):
+        import json
+        return mock.Mock(returncode=0, stdout="".join(
+            json.dumps({"MESSAGE": list(text.encode()), "__REALTIME_TIMESTAMP": str(at * 1_000_000)}) + "\n"
+            for at, text in lines))
+
+    @staticmethod
+    def report(name, value):
+        return (f"\x1b[34mdebug\x1b[39m: z2m: Received Zigbee message from '{name}', type 'attributeReport', "
+                f"cluster 'genOnOff', data '{{\"onOff\":{value}}}' from endpoint 1 with groupID 0")
+
+    def scan(self, result, now):
+        with mock.patch("subprocess.run", return_value=result) as run:
+            self.assertTrue(self.health.scan_contacts(now))
+        return run.call_args[0][0]
+
+    def status(self, now):
+        rows = {row["id"]: row for row in self.health.snapshot(True, True, now)["devices"]}
+        return rows
+
+    def test_interview_without_a_later_transition_needs_a_test(self):
+        now = 2_000_000_000
+        command = self.scan(self.journal(
+            (now - 9000, self.report(self.LEFT, 1)),  # logged under its IEEE before the rename
+            (now - 8000, f"info: zh:controller: Interview for '{self.LEFT}' started"),
+            (now - 7000, self.report("balcony door", 0)),
+            (now - 6000, self.report("tv", 1)),
+        ), now)
+        self.assertIn("7 days ago", command)
+        with mock.patch.object(self.health, "contact_events", return_value={}):
+            rows = self.status(now)
+        left = rows[self.LEFT]
+        self.assertEqual(left["status"], "contact_test_needed")
+        self.assertEqual(left["contactTransition"], {"at": now - 9000, "closed": False})
+        self.assertEqual(left["lastInterviewAt"], now - 8000)
+        # A door with an old transition and no interview is not flagged however long it stays shut.
+        self.assertEqual(rows[self.DOOR]["status"], "registered")
+        self.assertIsNone(rows["0xa4c1384cac03c4d4"]["contactTransition"])
+        self.assertNotIn("0xa4c1384cac03c4d4", self.health.contacts.devices)
+
+        command = self.scan(self.journal((now + 30, self.report("balcony window left", 0))), now + 60)
+        self.assertIn(f"@{now - 60}", command)
+        with mock.patch.object(self.health, "contact_events", return_value={}):
+            left = self.status(now + 60)[self.LEFT]
+        self.assertEqual(left["status"], "registered")
+        self.assertEqual(left["contactTransition"], {"at": now + 30, "closed": True})
+
+        # The evidence survives an API restart, and the next scan continues where it stopped.
+        self.health = self.make()
+        self.assertEqual(self.health.contacts.device(self.LEFT)["transition"]["at"], now + 30)
+        command = self.scan(mock.Mock(returncode=1, stdout=""), now + 120)
+        self.assertIn(f"@{now}", command)
+
+    def test_failed_journal_read_keeps_the_scan_position(self):
+        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=2, stdout="")):
+            self.assertFalse(self.health.scan_contacts(2_000_000_000))
+        self.assertIsNone(self.health.contacts.scanned_to)
+
+
 if __name__ == "__main__":
     unittest.main()
