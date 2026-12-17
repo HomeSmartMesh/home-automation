@@ -341,7 +341,7 @@
   ],
   "zigbee_base_topic": "lzig",
   "radiator_health_rooms": {
-    "livingroom": {"valve": "0x00158d000192dd3e", "radiator": "0xa4c138196b4c3f43", "ambient": "0xa4c138805b323a5b"},
+    "livingroom": {"valve": "0x00158d000192dd3e", "radiator": "0xa4c138196b4c3f43", "ambient": "0xa4c138805b323a5b", "fast_rise_c": 1.0},
     "bedroom": {"valve": "0x00158d0001922d4f", "radiator": "0xa4c1386a06d60149", "ambient": "0xa4c13873ef8be4ee"},
     "office": {"valve": "0x00158d0001922d22", "radiator": "0xa4c138d7bd6548ba", "ambient": "0xa4c138edf0196e4f"},
     "kitchen": {"valve": "0x00158d0001922ce9"},

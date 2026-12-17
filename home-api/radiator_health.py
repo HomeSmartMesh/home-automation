@@ -1,6 +1,10 @@
-"""Passive radiator evidence and a user-requested, verified Spirit close."""
+"""Passive radiator evidence and a user-requested, verified Spirit close.
 
-import json
+Nothing here is saved to disk. A warning holds only while current readings support it, and a valve's
+override is read from the valve itself, so a restart can neither revive an old warning nor forget
+that a valve sits in direct control: it starts from what the sensors and the valve report next.
+"""
+
 import logging
 import math
 import threading
@@ -12,6 +16,19 @@ from state import RequestError
 
 MINUTE = 60
 COOLDOWN = 45 * MINUTE
+# A warning is raised at RAISE_EXCESS above the room and holds until the radiator is within
+# CLEAR_EXCESS of it, so a radiator hovering near the threshold does not flap.
+RAISE_EXCESS = 5
+CLEAR_EXCESS = 3
+# Fast rule: a radiator jumping by its room's fast_rise_c within FAST_WINDOW while its valve has asked
+# for no heat, and no one has commanded or touched it, for QUIET. A year of history (2025-12-17 to
+# 2026-12-17) shows commanded heating lifting Bedroom and Office radiators by 5 C within about
+# 10 minutes, and 54 Bedroom and 16 Living rises of 1.5 C or more in one report while the valve
+# confirmed no demand. Living's sensor sits on the back of the radiator and rises more slowly.
+FAST_WINDOW = 11 * MINUTE
+QUIET = 90 * MINUTE
+FAST_RISE = 1.5
+LOW_DEMAND = 2
 THERMOSTAT_AGE = 66 * MINUTE
 SENSOR_AGE = 35 * MINUTE
 TRV_FIELDS = {"trv_mode", "valve_position", "pi_heating_demand", "current_heating_setpoint",
@@ -25,19 +42,22 @@ CLOSE_ATTEMPTS = 3
 AUTO = 2
 # Close results that an explicit return to automatic regulation brings to an end.
 ENDABLE = {"verified", "unverified", "override_lost"}
+BUSY = {"working", "restoring"}
+# The mode only changes on a command, a keypad change or a restart, so it is read back this often to
+# know, also after an API restart, whether a valve has been left out of automatic regulation.
+MODE_REFRESH = 30 * MINUTE
+MODE_CHECK = MINUTE
 LOGGER = logging.getLogger(__name__)
 
 
 class RadiatorHealth:
-    def __init__(self, base, rooms, heating, device_health, path, *, timeout=10, settle=2,
-                 motor_timeout=60):
+    def __init__(self, base, rooms, heating, device_health, *, timeout=10, settle=2, motor_timeout=60):
         self.base = base
         self.motor_timeout = motor_timeout
         self.rooms = rooms if base else {}
         self.heating = heating
         self.state = heating.state
         self.device_health = device_health
-        self.path = path
         self.timeout = timeout
         self.settle = settle
         self.changed = threading.Condition()
@@ -45,32 +65,42 @@ class RadiatorHealth:
         self.readbacks = {}
         self.blocked_since = {}
         self.candidates = {room: deque(maxlen=128) for room in self.rooms}
-        self.ids = {device: room for room, row in self.rooms.items() for device in row.values()}
+        # Live, in-memory only: the warning each room's readings currently support, and the result of
+        # a close run by this process. Both start empty after a restart.
+        self.alerts = {}
+        self.actions = {}
+        self.recent = {room: deque(maxlen=16) for room in self.rooms}
+        self.demand_seen = {}
+        self.mode_requested = {}
+        self.stopping = threading.Event()
+        self.ids = {device: room for room, row in self.rooms.items() for key, device in row.items()
+                    if key in {"valve", "radiator", "ambient"}}
         self.event_topic = f"{base}/bridge/event"
         self.command_topic = f"{base}/+/set"
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            self.records = {room: data[room] for room in self.rooms if isinstance(data.get(room), dict)}
-        except (OSError, ValueError, AttributeError):
-            self.records = {}
-        for record in self.records.values():
-            action = record.get("action", {})
-            if action.get("status") in {"working", "verified"}:
-                action["status"] = "unverified"
-                action.pop("confirmedAt", None)
-            if record.get("alert"):
-                record["alert"]["status"] = "evidence_stale"
 
-    def save(self):
-        temp = self.path.with_suffix(".tmp")
-        temp.write_text(json.dumps(self.records), encoding="utf-8")
-        temp.replace(self.path)
+    def start(self):
+        if self.rooms:
+            threading.Thread(target=self.refresh_modes, name="radiator-modes", daemon=True).start()
 
-    def save_observation(self):
-        try:
-            self.save()
-        except OSError:
-            LOGGER.exception("Could not save radiator evidence")
+    def stop(self):
+        self.stopping.set()
+
+    def refresh_modes(self):
+        while not self.stopping.wait(MODE_CHECK):
+            self.request_modes()
+
+    def request_modes(self):
+        """Read the mode of each valve whose last known mode is older than MODE_REFRESH. A read only."""
+        with self.changed:
+            if not self.state.broker_connected():
+                return
+            now = self.state.clock()
+            for room, row in self.rooms.items():
+                known = self.readings.get(row["valve"], {}).get("trv_mode", (0,))[0]
+                topic = self.device(room)
+                if topic and now - max(known, self.mode_requested.get(room, 0)) >= MODE_REFRESH:
+                    self.mode_requested[room] = now
+                    self.state.publish(topic + "/get", dict.fromkeys(VERIFY, ""))
 
     def device(self, room):
         ieee = self.rooms[room]["valve"]
@@ -99,6 +129,7 @@ class RadiatorHealth:
                 self.interrupt(room)
                 self.readings.pop(self.rooms[room]["valve"], None)
                 self.readbacks.pop(room, None)
+                self.mode_requested.pop(room, None)  # a rejoined head may come back in another mode
                 self.invalidate_override(room, "unverified")
         elif topic.endswith("/set"):
             for room in self.rooms:
@@ -111,23 +142,24 @@ class RadiatorHealth:
                     return
 
     def interrupt(self, room):
+        # A command or a rejoin changes what the valve is doing, so earlier evidence no longer explains
+        # the radiator: drop the warning and require a fresh sustained run before raising it again.
         self.blocked_since[room] = self.state.clock()
         self.candidates[room].clear()
+        self.alerts.pop(room, None)
 
     def end_override(self, room):
         # Someone handed the valve back to automatic regulation on purpose: the override ended as
         # intended, so it is no longer something to check. A later loss without this command is.
-        action = self.records.get(room, {}).get("action", {})
+        action = self.actions.get(room, {})
         if action.get("status") in ENDABLE:
             action.update(status="restored", restoredAt=self.state.clock())
             action.pop("confirmedAt", None)
-            self.save_observation()
 
     def invalidate_override(self, room, status):
-        action = self.records.get(room, {}).get("action", {})
+        action = self.actions.get(room, {})
         if action.get("status") == "verified":
             action["status"] = status
-            self.save_observation()
 
     def observe(self, packet):
         if not isinstance(packet, dict):
@@ -155,11 +187,19 @@ class RadiatorHealth:
                     type(value) in (float, int) and math.isfinite(value))
                 if not valid or stamp <= readings.get(key, (0,))[0]:
                     continue
+                previous = readings.get(key, (0, None))[1]
                 readings[key] = (stamp, value)
                 if is_valve and source == "readResponse" and key in VERIFY:
                     self.readbacks.setdefault(room, {})[key] = (stamp, value)
                 if key in VERIFY and value != VERIFY[key]:
                     self.invalidate_override(room, "override_lost")
+                if is_valve and key == "pi_heating_demand" and value > LOW_DEMAND:
+                    self.demand_seen[room] = stamp
+                if (is_valve and key == "current_heating_setpoint" and previous is not None
+                        and previous != value and source == "attributeReport"):
+                    # A target the valve reports changing on its own was set at the valve, by hand.
+                    # Treat it as a command: the person there is the reason for any heat that follows.
+                    self.interrupt(room)
                 if ieee == self.rooms[room].get("radiator"):
                     self.evaluate(room, stamp, value)
             if is_valve and not self.evidence(room, stamp)["lowDemand"]:
@@ -181,7 +221,9 @@ class RadiatorHealth:
         local = copy(row["valve"], "local_temperature", "valveC", THERMOSTAT_AGE)
         demand = copy(row["valve"], "pi_heating_demand", "demand", THERMOSTAT_AGE)
         window = copy(row["valve"], "window_override", "windowOverride", THERMOSTAT_AGE)
-        copy(row["valve"], "trv_mode", "mode", THERMOSTAT_AGE)
+        # The mode and position hold until the valve reports otherwise, so their age is not limited.
+        copy(row["valve"], "trv_mode", "mode", math.inf)
+        copy(row["valve"], "valve_position", "position", math.inf)
         copy(row.get("radiator"), "temperature", "radiatorC", SENSOR_AGE)
         copy(row.get("ambient"), "temperature", "ambientC", SENSOR_AGE)
         since = self.blocked_since.get(room, 0)
@@ -191,40 +233,64 @@ class RadiatorHealth:
         return result
 
     def evaluate(self, room, stamp, temperature):
+        recent = self.recent[room]
+        recent.append((stamp, temperature))
         evidence = self.evidence(room, stamp)
         ambient = evidence.get("ambientC")
+        # How far the radiator sits above the room while the valve says it is not asking for heat.
+        # None when that cannot be judged: no fresh room reading, or the valve is calling for heat.
+        excess = temperature - ambient if ambient is not None and evidence["lowDemand"] else None
         run = self.candidates[room]
-        record = self.records.setdefault(room, {})
-        alert = record.get("alert")
-        if ambient is None or temperature - ambient < 5 or not evidence["lowDemand"]:
+        alert = self.alerts.get(room)
+        if alert:
+            if excess is None or excess < CLEAR_EXCESS:
+                del self.alerts[room]
+            else:
+                alert.update(evidence=evidence, updatedAt=stamp)
+        if excess is None or excess < RAISE_EXCESS:
             run.clear()
-            if alert and ambient is not None and temperature - ambient < 3 and alert["status"] != "cooled":
-                record["alert"] = {**alert, "status": "cooled", "updatedAt": stamp}
-                self.save_observation()
             return
         if run and stamp - run[-1] > SENSOR_AGE:
             run.clear()
         run.append(stamp)
-        if len(run) >= 3 and stamp - run[0] >= COOLDOWN and stamp - self.blocked_since.get(room, 0) >= COOLDOWN:
-            record["alert"] = {"status": "active", "since": run[0], "evidence": evidence, "updatedAt": stamp}
-            self.save_observation()
+        if room in self.alerts:
+            return
+        if (len(run) >= 3 and stamp - run[0] >= COOLDOWN
+                and stamp - self.blocked_since.get(room, 0) >= COOLDOWN):
+            self.alerts[room] = {"status": "active", "kind": "sustained", "since": run[0],
+                                 "evidence": evidence, "updatedAt": stamp}
+            return
+        quiet_since = max(self.blocked_since.get(room, 0), self.demand_seen.get(room, 0))
+        lowest = min(value for at, value in recent if stamp - at <= FAST_WINDOW)
+        rise = temperature - lowest
+        if stamp - quiet_since >= QUIET and rise >= self.rooms[room].get("fast_rise_c", FAST_RISE):
+            self.alerts[room] = {"status": "active", "kind": "rising", "since": stamp, "riseC": round(rise, 2),
+                                 "evidence": evidence, "updatedAt": stamp}
+
+    def derived_action(self, evidence):
+        # With no close run by this process (for instance after a restart), the valve's own reported
+        # mode tells whether it is held in direct control. Its closed position is not proven here.
+        if evidence.get("mode") != VERIFY["trv_mode"]:
+            return {}
+        readback = {"trv_mode": evidence["mode"]}
+        if "position" in evidence:
+            readback["valve_position"] = evidence["position"]
+        return {"status": "unverified", "readback": readback, "derived": True}
 
     def status(self, room):
         if room not in self.rooms:
             return None
         with self.changed:
             now = self.state.clock()
-            record = self.records.get(room, {})
-            action = dict(record.get("action", {}))
             evidence = self.evidence(room, now)
+            action = dict(self.actions.get(room) or self.derived_action(evidence))
             if action.get("status") == "verified" and not self.state.broker_connected():
                 action["status"] = "unverified"
-            alert = dict(record.get("alert", {}))
-            if alert.get("status") == "active" and (
-                "radiatorC" not in evidence or not evidence["lowDemand"] or
-                alert["updatedAt"] < self.blocked_since.get(room, 0)
-            ):
-                alert["status"] = "evidence_stale"
+            # A warning stands only while the readings that raised it are still current.
+            if room in self.alerts and ("radiatorC" not in evidence or "ambientC" not in evidence
+                                        or not evidence["lowDemand"]):
+                del self.alerts[room]
+            alert = dict(self.alerts.get(room, {}))
             baseline = action.get("radiatorC")
             latest = evidence.get("radiatorC")
             thermal = None
@@ -235,7 +301,11 @@ class RadiatorHealth:
                         thermal = "cooling"
                     elif now - action["confirmedAt"] >= COOLDOWN:
                         thermal = "still_warm"
-            return {"roomId": room, "canClose": self.can_close(room),
+            # True or False from the valve's last reported mode; None until the valve has reported it.
+            auto = None if "mode" not in evidence else evidence["mode"] == AUTO
+            can_close = self.can_close(room)
+            return {"roomId": room, "canClose": can_close, "auto": auto,
+                    "canRestore": can_close and auto is False and action.get("status") not in BUSY,
                     "alert": alert or None, "action": dict(action) or None,
                     "thermal": thermal, "evidence": evidence}
 
@@ -256,19 +326,13 @@ class RadiatorHealth:
             with self.changed:
                 if not self.can_close(room):
                     return {"status": "not_ready"}
-                record = self.records.setdefault(room, {})
-                status = record.get("action", {}).get("status")
+                status = self.actions.get(room, {}).get("status")
                 # A verified close whose radiator stayed warm may be retried: a further full stroke is
                 # the only remote remedy known for a head that stopped short of its closing point.
-                if status == "working" or (status == "verified" and self.status(room)["thermal"] != "still_warm"):
+                if status in BUSY or (status == "verified" and self.status(room)["thermal"] != "still_warm"):
                     return {"status": status}
-                record["action"] = {"status": "working", "startedAt": self.state.clock(),
-                                    "radiatorC": self.evidence(room, self.state.clock()).get("radiatorC")}
-                try:
-                    self.save()
-                except OSError:
-                    record["action"]["status"] = "unverified"
-                    raise RequestError(503, "Could not record the close request") from None
+                self.actions[room] = {"status": "working", "startedAt": self.state.clock(),
+                                      "radiatorC": self.evidence(room, self.state.clock()).get("radiatorC")}
                 threading.Thread(target=self.close, args=(room,), daemon=True).start()
                 started = True
                 return {"status": "working"}
@@ -346,10 +410,62 @@ class RadiatorHealth:
         finally:
             try:
                 with self.changed:
-                    action = self.records[room]["action"]
+                    action = self.actions[room]
                     action.update(status=outcome, readback=observed, motor=motor, finishedAt=self.state.clock())
                     if outcome == "verified":
                         action["confirmedAt"] = action["finishedAt"]
-                    self.save_observation()
+            finally:
+                self.heating.lock.release()
+
+    def start_restore(self, room):
+        """Hand a valve back to automatic regulation, on the user's request."""
+        if not isinstance(room, str) or room not in self.rooms:
+            raise RequestError(404, "Restoring Auto is unavailable for this heater")
+        if not self.heating.lock.acquire(blocking=False):
+            return {"status": "busy"}
+        started = False
+        try:
+            with self.changed:
+                if not self.status(room)["canRestore"]:
+                    return {"status": "not_ready"}
+                self.actions[room] = {"status": "restoring", "startedAt": self.state.clock()}
+                threading.Thread(target=self.restore, args=(room,), daemon=True).start()
+                started = True
+                return {"status": "restoring"}
+        finally:
+            if not started:
+                self.heating.lock.release()
+
+    def restore(self, room):
+        # Not every head accepts a remote Auto: on 2026-12-16 Bedroom answered INVALID_VALUE and kept
+        # direct mode until a battery was refitted. Only a fresh read-back of mode 2 counts as restored.
+        outcome = "restore_unverified"
+        observed = {}
+        try:
+            with self.changed:
+                topic = self.device(room)
+                if not topic or not self.can_close(room):
+                    outcome = "not_ready"
+                    return
+                started = self.state.clock()
+                if not self.state.publish(topic + "/set", {"trv_mode": AUTO}):
+                    outcome = "failed"
+                    return
+                self.changed.wait_for(lambda: not self.state.broker_connected(), timeout=self.settle)
+                for _ in range(2):
+                    observed = self.verify(room, topic, started, {"trv_mode": AUTO})
+                    if observed.get("trv_mode") == AUTO or not self.state.broker_connected():
+                        break
+                if observed.get("trv_mode") == AUTO:
+                    outcome = "restored"
+                elif "trv_mode" in observed:
+                    outcome = "restore_rejected"
+        finally:
+            try:
+                with self.changed:
+                    action = self.actions[room]
+                    action.update(status=outcome, readback=observed, finishedAt=self.state.clock())
+                    if outcome == "restored":
+                        action["restoredAt"] = action["finishedAt"]
             finally:
                 self.heating.lock.release()

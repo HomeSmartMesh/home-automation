@@ -168,10 +168,12 @@ class Handler(BaseHTTPRequestHandler):
                 elif path == PREFIX + "/heating/commands":
                     self.json_response(200, self.server.heating.submit(principal, body))
                 elif path == PREFIX + "/heating/recovery":
-                    if isinstance(body, dict) and body.get("action") == "force_close":
+                    if isinstance(body, dict) and body.get("action") in {"force_close", "restore_auto"}:
                         if set(body) != {"action", "id"}:
                             raise RequestError(400, "Expected one heater ID and action")
-                        self.json_response(200, self.server.radiators.start_close(body["id"]))
+                        start = (self.server.radiators.start_close if body["action"] == "force_close"
+                                 else self.server.radiators.start_restore)
+                        self.json_response(200, start(body["id"]))
                     else:
                         self.json_response(200, self.server.valve_recovery.submit(body))
                 elif path == PREFIX + "/batteries/changes":
@@ -287,8 +289,7 @@ def main():
         fields_path=args.database.with_name("zigbee-fields.json"),
     )
     heating = HeatingControl(state)
-    radiators = RadiatorHealth(zigbee_base, config.get("radiator_health_rooms", {}), heating,
-                               device_health, args.database.with_name("radiator-health.json"))
+    radiators = RadiatorHealth(zigbee_base, config.get("radiator_health_rooms", {}), heating, device_health)
     recovery = ValveRecovery(zigbee_base, config.get("valve_recovery_rooms", {}) if zigbee else {}, heating)
 
     retro_room = config.get("retro_light_room")
@@ -405,6 +406,7 @@ def main():
             hue.start()
         if zigbee:
             zigbee.start()
+        radiators.start()
         battery_detection.start()
         if outdoor_weather:
             outdoor_weather.start()
@@ -414,6 +416,7 @@ def main():
             server.serve_forever()
         finally:
             retro_stop.set()
+            radiators.stop()
             if service_health:
                 service_health.stop()
             if outdoor_weather:
