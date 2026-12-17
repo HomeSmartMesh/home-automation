@@ -2,7 +2,7 @@
 const pcSocketAddress = '0x540f57fffe1667a2';
 
 module.exports = class PcSocketObservation {
-    constructor(zigbee, mqtt, state, publishEntityState, eventBus, settings, logger) {
+    constructor(zigbee, mqtt, state, publishEntityState, eventBus, enableDisableExtension, restartCallback, addExtension, settings, logger) {
         this.mqtt = mqtt;
         this.eventBus = eventBus;
         this.logger = logger;

@@ -37,10 +37,33 @@ def service_name() -> str:
     return os.environ.get("Z2M_SYSTEMD_SERVICE", "zigbee2mqtt.service")
 
 
+def service_data_dir() -> Optional[Path]:
+    """The data folder the systemd service actually runs with, from its ZIGBEE2MQTT_DATA environment."""
+    try:
+        proc = subprocess.run(
+            ["systemctl", "show", "--property=Environment", "--value", service_name()],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return None
+    for assignment in proc.stdout.split():
+        name, _, value = assignment.partition("=")
+        if name == "ZIGBEE2MQTT_DATA" and value:
+            return Path(value)
+    return None
+
+
 def data_dir() -> Path:
     override = os.environ.get("Z2M_DATA_DIR")
     if override:
         return Path(override)
+    # Prefer the running service's data folder. After the 2.14.4 migration, /opt/zigbee2mqtt/data
+    # still exists but holds the frozen pre-migration state.
+    live = service_data_dir()
+    if live and live.is_dir():
+        return live
     if Path("/opt/zigbee2mqtt/data").is_dir():
         return Path("/opt/zigbee2mqtt/data")
     return Path(__file__).resolve().parents[1] / "data"

@@ -1,7 +1,9 @@
 # Zigbee2MQTT helpers
 
 This folder contains small helper scripts to back up/restore Zigbee2MQTT state
-and to assist with coordinator firmware maintenance.
+and to assist with coordinator firmware maintenance. It also holds our Zigbee2MQTT
+extensions and external converter. [Zigbee data flow](../zigbee-data-flow.md) explains
+where each one taps into Zigbee2MQTT and who consumes its output.
 
 Primary entrypoint:
 
@@ -32,26 +34,30 @@ cd /home/wass/raspi/zigbee2mqtt
 
 ## Thermostat extensions on Silent
 
-Keep extension source and its test in this folder. Run the tests from the checkout before transferring the reviewed source to Silent.
+Keep extension and converter source and their tests in this folder. Run the tests from the checkout before deploying.
 
 ```bash
-node --test zigbee2mqtt/living_valve_telemetry.test.cjs zigbee2mqtt/office_valve_attributes.test.cjs
+node --test zigbee2mqtt/*.test.cjs
 ```
 
-From the Home Automation checkout on Silent, use the Home API runtime Python with Paho MQTT 2. Run the deployment tool against Silent's loopback broker.
+Silent's Zigbee2MQTT is patched so that MQTT clients cannot install, replace or remove extension or converter code ([Zigbee data flow](../zigbee-data-flow.md#what-we-customise-in-zigbee2mqtt)). Zigbee2MQTT loads only the files in its data folders, so deploy by copying the reviewed file from the `~/raspi` checkout and restarting the bridge:
 
 ```bash
-python="$HOME/.local/share/home-automation-api/runtime/.venv/bin/python"
-"$python" zigbee2mqtt/deploy_z2m_extension.py install zigbee2mqtt/office_valve_attributes.js
+cd ~/raspi && git pull --ff-only
+data="$HOME/.local/share/zigbee2mqtt-staging/2.14.4/live-data"
+backup="$HOME/.cache/z2m-deploy/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$backup"
+cp -p "$data/external_extensions/office_valve_attributes.js" "$backup/"
+install -m 0600 zigbee2mqtt/office_valve_attributes.js "$data/external_extensions/"
+mosquitto_pub -h localhost -t lzig/bridge/request/restart -n
 ```
 
-The script uses the Zigbee2MQTT MQTT extension manager and verifies the returned extension registry. Running it with the same source is a no-op. Use `install --replace <file>` for a reviewed upgrade, and keep the previous source available for rollback. To unload an extension, run `remove <filename.js>` with the same script. Zigbee2MQTT retains the installed source under `/opt/zigbee2mqtt/data/extension/` and loads it after a restart. No restart is required for install or removal through the extension manager.
+External converters go to `$data/external_converters/` the same way. After the restart, check the journal for `Loaded external extension '<file>'` or `Loaded external converter '<file>'`, and `lzig/bridge/state` for `online`. The restart interrupts Zigbee for about 12 s. Extensions are constructed with Zigbee2MQTT 2.x arguments: `(zigbee, mqtt, state, publishEntityState, eventBus, enableDisableExtension, restartCallback, addExtension, settings, logger)`.
 
 The extension named `office_valve_attributes.js` observes the five installed Eurotronic SPZB0001 valves. For each room it publishes an observer heartbeat, latest inbound frame and last unsolicited thermostat report under `lzig/valve-diagnostics/<room-id>/recovery/`. The separate Living Room cadence extension still owns the original Living Room heartbeat, frame and report topics.
 
-The shared extension publishes independently timestamped temperature and setpoints, and publishes unsolicited valve opening on `lzig/valve-diagnostics/<room-id>/heating_demand` with `valuePct`, `observedAtMs`, and `kind: "attributeReport"`. These values appear as valves send the attributes. After updating the extension with `install --replace`, verify the five `recovery/observer` topics, then run `sh home-api/user/update-lighting.sh --refresh`. Verify the recovery status endpoint for each room. Loading the observer does not send valve commands.
+The shared extension publishes independently timestamped temperature and setpoints, and publishes unsolicited valve opening on `lzig/valve-diagnostics/<room-id>/heating_demand` with `valuePct`, `observedAtMs`, and `kind: "attributeReport"`. These values appear as valves send the attributes. After deploying the extension, verify the five `recovery/observer` topics, then run `sh home-api/user/update-lighting.sh --refresh`. Verify the recovery status endpoint for each room. Loading the observer does not send valve commands.
 
-For rollback, reinstall the previous extension source with `--replace` and restore the matching Home API runtime and configuration from the refresh backup. Silent's shared Eurotronic target policy and recovery actions depend on this extension. Restore a matching previous API and observer before rolling back both components. Retained diagnostic readings remain visible to subscribers until superseded or removed.
+For rollback, copy the previous extension source back from the backup folder, restart the bridge, and restore the matching Home API runtime and configuration from the refresh backup. Silent's shared Eurotronic target policy and recovery actions depend on this extension. Restore a matching previous API and observer before rolling back both components. Retained diagnostic readings remain visible to subscribers until superseded or removed.
 
 ## Quick checks (what firmware is running?)
 
@@ -86,8 +92,10 @@ Examples:
 
 Backups are written under `./backups/` by default.
 
-These scripts operate on `/opt/zigbee2mqtt/data` if it exists; override via
-`Z2M_DATA_DIR=...`.
+These scripts operate on the data folder of the running service, read from its
+`ZIGBEE2MQTT_DATA` environment (on Silent `~/.local/share/zigbee2mqtt-staging/2.14.4/live-data`).
+Without one they fall back to `/opt/zigbee2mqtt/data`, which on Silent holds the frozen
+pre-migration state. Override via `Z2M_DATA_DIR=...`.
 
 ## Restores
 

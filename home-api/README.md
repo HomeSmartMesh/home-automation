@@ -1,6 +1,6 @@
 # Shared Home Automation API
 
-Versioned HTTP and SSE service for heating rooms, house lighting and metered sockets. The [Home Console specification](https://github.com/HomeSmartMesh/home-console/tree/main/specification) owns the cross-repo contract. This directory owns the executable API, the Silent mappings and the deployment examples.
+Versioned HTTP and SSE service for heating rooms, house lighting and metered sockets. The [Home Console specification](https://github.com/HomeSmartMesh/home-console/tree/main/specification) owns the cross-repo contract. This directory owns the executable API, the Silent mappings and the deployment examples. [Zigbee data flow](../zigbee-data-flow.md) shows which Zigbee topics and stages each module reads.
 
 ## Reproduce
 

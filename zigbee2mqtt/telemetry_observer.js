@@ -1,6 +1,6 @@
 // Export fresh Zigbee observations, before merged MQTT cache fields are added.
 module.exports = class TelemetryObserver {
-    constructor(zigbee, mqtt, state, publishEntityState, eventBus, settings, logger) {
+    constructor(zigbee, mqtt, state, publishEntityState, eventBus, enableDisableExtension, restartCallback, addExtension, settings, logger) {
         this.mqtt = mqtt;
         this.eventBus = eventBus;
         this.logger = logger;

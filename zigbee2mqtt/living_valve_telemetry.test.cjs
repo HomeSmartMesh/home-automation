@@ -16,9 +16,10 @@ test("records genuine thermostat reports separately from reads and other frames"
         },
     };
     const mqtt = { async publish(topic, payload, options) {
-        output.push({ topic, ...JSON.parse(payload), retain: options.retain });
+        output.push({ topic, ...JSON.parse(payload), retain: options.clientOptions?.retain });
     } };
-    const extension = new LivingValveTelemetry(null, mqtt, null, null, eventBus, null, console);
+    // Zigbee2MQTT 2.x constructor arguments.
+    const extension = new LivingValveTelemetry(null, mqtt, null, null, eventBus, null, null, null, {}, console);
     extension.start();
     t.after(() => extension.stop());
     const event = {
