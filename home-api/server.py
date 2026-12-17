@@ -21,7 +21,7 @@ from hue_read import HueReader
 from lighting import Lighting
 from retro_light import RetroLight
 from outdoor_weather import OutdoorWeather
-from socket_history import LONG_PERIODS, SocketHistory
+from socket_history import HISTORY_PERIODS, SocketHistory
 from room_history import RoomHistory
 from service_health import ServiceHealth
 from state import HomeState, RequestError
@@ -128,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
                 params = parse_qs(url.query, keep_blank_values=True)
                 periods = params.get("period")
                 entities = params.get("id")
-                if periods is not None and (len(periods) != 1 or periods[0] not in LONG_PERIODS):
+                if periods is not None and (len(periods) != 1 or periods[0] not in HISTORY_PERIODS):
                     raise RequestError(400, "Invalid socket history period")
                 if periods is None:
                     self.json_response(200, self.server.socket_history.snapshot())

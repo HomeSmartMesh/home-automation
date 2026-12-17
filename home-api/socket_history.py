@@ -16,6 +16,9 @@ from urllib.request import ProxyHandler, Request, build_opener
 HOUR = 3600
 DAY = 24 * HOUR
 LONG_PERIODS = {"30d": 30, "365d": 365}
+DETAIL_PERIOD = "24h"
+HISTORY_PERIODS = (*LONG_PERIODS, DETAIL_PERIOD)
+DETAIL_STEP = 30
 
 
 def month_start(stamp):
@@ -93,6 +96,14 @@ def power_trend(points, end):
     return series if len(known) >= 3 and max(known) - min(known) >= 8 else []
 
 
+def power_detail(points, end):
+    """Stored power for one meter over the last 24 h, as offsets from the window start, without averaging."""
+    start = end - DAY
+    stamps = sorted(stamp for stamp in points if start <= stamp < end)
+    return {"available": True, "start": start, "end": end, "stepS": DETAIL_STEP,
+            "offsets": [stamp - start for stamp in stamps], "watts": [round(points[stamp], 1) for stamp in stamps]}
+
+
 class SocketHistory:
     def __init__(self, meters, config, token_path, clock=time.time):
         self.meters = {(item["history_group"], item["history_name"]): item
@@ -102,7 +113,7 @@ class SocketHistory:
         self.token_path = token_path
         self.clock = clock
         self.locks = {(None, None): threading.Lock(), **{
-            (period, entity): threading.Lock() for period in LONG_PERIODS for entity in self.ids
+            (period, entity): threading.Lock() for period in HISTORY_PERIODS for entity in self.ids
         }}
         self.expires = {}
         self.cache = {}
@@ -115,7 +126,7 @@ class SocketHistory:
                 return self.cache[key]
             try:
                 self.cache[key] = self.load(now, period, entity)
-                self.expires[key] = now + 300
+                self.expires[key] = now + (60 if period == DETAIL_PERIOD else 300)
             except (OSError, ValueError, KeyError, TypeError):
                 # The read token is never included in the response or logs.
                 self.cache.setdefault(key, {"available": False, "meters": []})
@@ -123,7 +134,7 @@ class SocketHistory:
             return self.cache[key]
 
     def load(self, now, period=None, entity=None):
-        end = int(now // HOUR) * HOUR
+        end = int(now // DETAIL_STEP) * DETAIL_STEP if period == DETAIL_PERIOD else int(now // HOUR) * HOUR
         if not self.meters or not self.config:
             return {"available": False, "meters": []}
         token = self.token_path.read_text(encoding="utf-8").strip()
@@ -141,18 +152,20 @@ class SocketHistory:
             for row in rows:
                 sensor = row.get("group"), row.get("name")
                 kind = row.get("result")
-                if sensor not in self.meters or kind not in ("counter", "trend"):
+                if sensor not in self.meters or kind not in ("counter", "trend", "power"):
                     continue
                 stamp = int(datetime.fromisoformat(row["_time"].replace("Z", "+00:00")).timestamp())
                 value = float(row["_value"])
                 if math.isfinite(value) and value >= 0:
                     result[sensor, kind][stamp] = value
+        if period == DETAIL_PERIOD:
+            return power_detail(result[self.ids[entity], "power"], end)
         if period is not None:
             sensor = self.ids[entity]
             edges = energy_edges(end, period)
             total, bars = energy_history(result[sensor, "counter"], edges, self.meters[sensor]["energy_unit"], period)
             return {"available": True, "end": edges[-1], "total": total, "energyBars": bars}
-        return {"available": True, "end": end, "energyPeriods": True, "meters": [
+        return {"available": True, "end": end, "energyPeriods": True, "powerDetail": True, "meters": [
             {"id": item["id"],
              "day": total_energy(result[key, "counter"], end, 24, item["energy_unit"]),
              "month": total_energy(result[key, "counter"], end // DAY * DAY, 720, item["energy_unit"]),
@@ -177,6 +190,15 @@ class SocketHistory:
   |> aggregateWindow(every: 1h, fn: {operation}, createEmpty: false)
   |> keep(columns: ["_time", "_value", "group", "name"])
   |> yield(name: "{label}")
+'''
+        if period == DETAIL_PERIOD:
+            # Stored power is already at most one point per 30 s; the window only caps the payload and keeps peaks.
+            return f'''from(bucket: {bucket})
+  |> range(start: {instant(end - DAY)}, stop: {instant(end)})
+  |> filter(fn: (r) => r._measurement == "socket" and r._field == "power" and ({targets}))
+  |> aggregateWindow(every: {DETAIL_STEP}s, fn: max, createEmpty: false, timeSrc: "_start")
+  |> keep(columns: ["_time", "_value", "group", "name"])
+  |> yield(name: "power")
 '''
         if period is not None:
             edges = energy_edges(end, period)

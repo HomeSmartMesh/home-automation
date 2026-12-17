@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from lighting import Lighting
-from socket_history import DAY, HOUR, energy_edges, energy_history, power_trend, total_energy
+from socket_history import DAY, HOUR, SocketHistory, energy_edges, energy_history, power_detail, power_trend, total_energy
 from state import HomeState, RequestError
 
 
@@ -20,6 +20,24 @@ class SocketMonitorsTest(unittest.TestCase):
         reset = {stamp: value if stamp < 12 * HOUR else value - 65000 for stamp, value in counters.items()}
         self.assertEqual(total_energy(reset, end, 24, "wmin"), {"kWh": 0.23, "partial": True})
         self.assertIsNone(total_energy({0: 0, end: 100}, end, 24, "kwh"))
+
+    def test_power_detail_keeps_stored_points_and_window(self):
+        end = 1_800_000_000 // 30 * 30
+        points = {end - DAY - 30: 9.0, end - DAY: 1.0, end - DAY + 30: 412.04, end - 600: 85.0, end: 3.0}
+        detail = power_detail(points, end)
+        self.assertEqual(detail["start"], end - DAY)
+        self.assertEqual(detail["offsets"], [0, 30, DAY - 600])
+        self.assertEqual(detail["watts"], [1.0, 412.0, 85.0])
+
+    def test_power_detail_query_caps_at_30_s_maxima_for_one_meter(self):
+        meters = [{"id": "pc", "history_group": "lzig", "history_name": "pc socket", "energy_unit": "kwh"},
+                  {"id": "tv", "history_group": "lzig", "history_name": "tv socket", "energy_unit": "kwh"}]
+        history = SocketHistory(meters, {"bucket": "mqtt"}, Path("unused"))
+        query = history.query(1_800_000_000, "24h", "pc")
+        self.assertIn('every: 30s, fn: max, createEmpty: false, timeSrc: "_start"', query)
+        self.assertIn('r._field == "power"', query)
+        self.assertIn('"pc socket"', query)
+        self.assertNotIn('"tv socket"', query)
 
     def test_trend_needs_variation_and_preserves_missing_hours(self):
         end = 24 * HOUR
