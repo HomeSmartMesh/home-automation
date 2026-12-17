@@ -8,10 +8,7 @@ module.exports = class TelemetryObserver {
 
     start() {
         this.eventBus.onPublishEntityState(this, (event) => this.converted(event));
-        this.eventBus.onDeviceMessage(this, (event) => {
-            this.thermostat(event);
-            this.zeroCurrent(event);
-        });
+        this.eventBus.onDeviceMessage(this, (event) => this.thermostat(event));
         const heartbeat = () => this.publish("observer", {version: 1, observedAtMs: Date.now()}, true);
         heartbeat();
         this.timer = setInterval(heartbeat, 60_000);
@@ -63,13 +60,5 @@ module.exports = class TelemetryObserver {
         const flags = data.hostFlags ?? data[0x4008];
         if (Number.isInteger(flags)) fields.window_override = (flags & 0x30) !== 0;
         this.observation(device, fields, type);
-    }
-
-    // The Tuya plug converter holds a zero reading for 2 x the minimum report interval + 1 s and restarts that
-    // hold on every new report. With the 600 s rmsCurrent minimum, a steady zero current is never published.
-    // A raw zero needs no divisor, so export it from the device message.
-    zeroCurrent({device, type, cluster, data}) {
-        if (cluster !== "haElectricalMeasurement" || !["attributeReport", "readResponse"].includes(type)) return;
-        if (data?.rmsCurrent === 0) this.observation(device, {current: 0}, type);
     }
 };
