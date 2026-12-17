@@ -19,7 +19,7 @@
         "mqtt_client_id":"py_influx"
     },
     "log":{
-        "logfile":"/home/wass/share/influx_client_(date).log",
+        "logfile":"/home/wass/.local/state/influx-mqtt/influx_client_(date).log",
         "level":"Info"
     }
 }
