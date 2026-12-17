@@ -144,6 +144,28 @@ class RadiatorHealthTest(unittest.TestCase):
                                   {"type": "device_announce", "data": {"ieee_address": "0x1"}})
         self.assertEqual(self.health.status("office")["action"]["status"], "unverified")
 
+    def test_explicit_auto_restore_ends_the_override_instead_of_losing_it(self):
+        # Living, 2026-12-16: Auto was restored 18 s after a verified close and stayed flagged.
+        self.assertEqual(self.close()["status"], "verified")
+        self.now += 18
+        self.health.observe_event("lzig/office heat/set", {"trv_mode": 2})
+        self.now += 26
+        self.packet("0x1", {"trv_mode": 2}, "readResponse")
+        action = self.health.status("office")["action"]
+        self.assertEqual(action["status"], "restored")
+        self.assertEqual(action["restoredAt"], self.now - 26)
+        self.assertEqual(self.create().status("office")["action"]["status"], "restored")
+        self.assertEqual(self.close()["status"], "verified")
+
+    def test_auto_restore_clears_an_already_lost_override_but_other_writes_do_not(self):
+        self.assertEqual(self.close()["status"], "verified")
+        self.now += 1
+        self.packet("0x1", {"trv_mode": 2}, "attributeReport")
+        self.health.observe_event("lzig/office heat/set", {"current_heating_setpoint": 19})
+        self.assertEqual(self.health.status("office")["action"]["status"], "override_lost")
+        self.health.observe_event("lzig/0x1/set", {"trv_mode": 2})
+        self.assertEqual(self.health.status("office")["action"]["status"], "restored")
+
     def test_warning_requires_sustained_real_measurements_and_does_not_send_commands(self):
         self.packet("0x1", {"current_heating_setpoint": 5, "window_override": True,
                             "pi_heating_demand": 2}, "attributeReport")

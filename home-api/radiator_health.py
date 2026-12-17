@@ -22,6 +22,9 @@ VERIFY = {"trv_mode": 1, "valve_position": 0}
 OPEN = {"trv_mode": 1, "valve_position": 255}
 OPEN_DEMAND = 80
 CLOSE_ATTEMPTS = 3
+AUTO = 2
+# Close results that an explicit return to automatic regulation brings to an end.
+ENDABLE = {"verified", "unverified", "override_lost"}
 LOGGER = logging.getLogger(__name__)
 
 
@@ -103,11 +106,22 @@ class RadiatorHealth:
                 if topic == f"{self.base}/{ieee}/set" or topic.removesuffix("/set") == self.device(room):
                     with self.changed:
                         self.interrupt(room)
+                        if isinstance(payload, dict) and payload.get("trv_mode") == AUTO:
+                            self.end_override(room)
                     return
 
     def interrupt(self, room):
         self.blocked_since[room] = self.state.clock()
         self.candidates[room].clear()
+
+    def end_override(self, room):
+        # Someone handed the valve back to automatic regulation on purpose: the override ended as
+        # intended, so it is no longer something to check. A later loss without this command is.
+        action = self.records.get(room, {}).get("action", {})
+        if action.get("status") in ENDABLE:
+            action.update(status="restored", restoredAt=self.state.clock())
+            action.pop("confirmedAt", None)
+            self.save_observation()
 
     def invalidate_override(self, room, status):
         action = self.records.get(room, {}).get("action", {})
