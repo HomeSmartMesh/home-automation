@@ -10,10 +10,11 @@ test("dates current, occupied and local temperature independently", (t) => {
         removeListeners() { receive = null; },
     };
     const mqtt = { async publish(topic, payload, options) {
-        assert.equal(options.retain, true);
+        assert.equal(options.clientOptions.retain, true);
         readings.set(topic.replace("valve-diagnostics/office/", ""), JSON.parse(payload));
     } };
     const pilot = new OfficeValveAttributes(null, mqtt, null, null, bus, null, console);
+    t.after(() => pilot.stop());
     const event = {
         device: { name: "office heat", zh: { modelID: "SPZB0001" } },
         type: "attributeReport",
@@ -34,7 +35,7 @@ test("dates current, occupied and local temperature independently", (t) => {
         valueC: 21.75, observedAtMs: 2_000, kind: "attributeReport", reportObservedAtMs: 2_000,
     });
     clock.mock.mockImplementation(() => 3_000);
-    receive({ ...event, type: "readResponse", data: { 16387: 2210 } });
+    receive({ ...event, type: "readResponse", data: { currentHeatingSetpoint: 2210, 16387: 2300 } });
     assert.deepEqual(readings.get("current_heating_setpoint"), {
         valueC: 22.1, observedAtMs: 3_000, kind: "readResponse", reportObservedAtMs: 1_000,
     });
@@ -57,12 +58,16 @@ test("dates current, occupied and local temperature independently", (t) => {
         const prefix = room === "office" ? "" : `valve-diagnostics/${room}/`;
         assert.equal(readings.get(`${prefix}recovery/observer`).startedAtMs, 1_000);
         const previousReport = readings.get(`${prefix}recovery/report`);
-        receive({ ...event, device, type: "readResponse", data: { 16387: 1800 } });
+        receive({ ...event, device, type: "readResponse", data: { currentHeatingSetpoint: 1800 } });
         assert.equal(readings.get(`${prefix}current_heating_setpoint`).valueC, 18);
         assert.equal(readings.get(`${prefix}recovery/frame`).observedAtMs, 3_000);
         assert.equal(readings.get(`${prefix}recovery/report`), previousReport);
         receive({ ...event, device, data: { pIHeatingDemand: 0 } });
         assert.equal(readings.get(`${prefix}recovery/report`).observedAtMs, 3_000);
+        receive({ ...event, device, data: { currentHeatingSetpoint: 1850 } });
+        assert.deepEqual(readings.get(`${prefix}current_heating_setpoint`), {
+            valueC: 18.5, observedAtMs: 3_000, kind: "attributeReport", reportObservedAtMs: 3_000,
+        });
     }
     assert.equal(readings.has("valve-diagnostics/livingroom/observer"), false);
     pilot.stop();

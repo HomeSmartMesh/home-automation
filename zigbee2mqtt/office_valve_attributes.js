@@ -1,4 +1,4 @@
-// Passive Eurotronic telemetry for Zigbee2MQTT 1.37.1. Retain the deployed extension name.
+// Passive Eurotronic telemetry. Retain the deployed extension name.
 const ROOMS = new Map([
     ["living heat", "livingroom"],
     ["bedroom heat", "bedroom"],
@@ -10,7 +10,7 @@ const TEMPERATURE_FIELDS = {
     localTemp: { topic: "local_temperature", min: -50, max: 100 },
     occupiedHeatingSetpoint: { topic: "occupied_heating_setpoint", min: 5, max: 30 },
     unoccupiedHeatingSetpoint: { topic: "unoccupied_heating_setpoint", min: 5, max: 30 },
-    16387: { topic: "current_heating_setpoint", min: 5, max: 30 }, // Eurotronic attribute 0x4003
+    currentHeatingSetpoint: { topic: "current_heating_setpoint", min: 5, max: 30, legacyId: 0x4003 },
 };
 
 module.exports = class OfficeValveAttributes {
@@ -61,8 +61,8 @@ module.exports = class OfficeValveAttributes {
             this.publish("heating_demand", { valuePct, observedAtMs, kind: type },
                 base);
         }
-        for (const [attribute, { topic, min, max }] of Object.entries(TEMPERATURE_FIELDS)) {
-            const rawValue = data?.[attribute];
+        for (const [attribute, { topic, min, max, legacyId }] of Object.entries(TEMPERATURE_FIELDS)) {
+            const rawValue = data?.[attribute] ?? (legacyId === undefined ? undefined : data?.[legacyId]);
             if (!Number.isInteger(rawValue)) continue;
             const valueC = rawValue / 100;
             if (valueC < min || valueC > max) continue;

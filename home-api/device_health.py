@@ -358,16 +358,22 @@ class DeviceHealth:
                                   error=None if ok else str(message.get("error") or "Configure failed"))
 
     def configure_result(self, run, devices, now):
-        # The bridge acknowledgement alone does not show that reports resumed.
+        # The bridge acknowledgement alone does not show that reports resumed. Every stalled
+        # field must report again: a valve can resume temperature reports while one
+        # manufacturer flag stays silent. A field reporting only at its maximum interval
+        # may take that long, so the wait stretches to the slowest stalled field.
         if run is None:
             return None
         result = run["status"]
         if result == "bridge_ok":
             row = next((device for device in devices if device["id"] == run["id"]), {})
-            resumed = any(field["at"] and field["at"] >= run["finishedAt"] and late_after(field)
-                          for field in row.get("fields", ()))
+            fields = row.get("fields", ())
+            stalled = [field for field in fields if field.get("stale")]
+            resumed = not stalled and any(field["at"] and field["at"] >= run["finishedAt"] and late_after(field)
+                                          for field in fields)
+            wait = max([CONFIGURE_REPORT_WAIT] + [late_after(field) or 0 for field in stalled])
             result = ("reporting_restored" if resumed else
-                      "awaiting_report" if now - run["finishedAt"] < CONFIGURE_REPORT_WAIT else "no_report")
+                      "awaiting_report" if now - run["finishedAt"] < wait else "no_report")
         return {"id": run["id"], "status": result, "startedAt": run["startedAt"],
                 "finishedAt": run["finishedAt"], "error": run["error"]}
 

@@ -157,6 +157,8 @@ class FieldContractTest(unittest.TestCase):
 
 class ReportingRecoveryTest(unittest.TestCase):
     VALVE = "0x00158d0001922d10"
+    VALVE_FIELDS = {"local_temperature": 19.5, "pi_heating_demand": 0,
+                    "current_heating_setpoint": 12, "window_override": False}
 
     def setUp(self):
         from pathlib import Path
@@ -210,12 +212,31 @@ class ReportingRecoveryTest(unittest.TestCase):
         self.assertEqual(self.snapshot(now, now - 30)["configure"]["status"], "awaiting_report")
         self.health.observations.clock = lambda: now + 5
         self.health.observe_fields({"ieee": self.VALVE, "observedAtMs": (now + 5) * 1000,
-                                    "fields": {"pi_heating_demand": 3}})
+                                    "fields": dict(self.VALVE_FIELDS, pi_heating_demand=3)})
         result = self.snapshot(now + 5, now + 5)
         self.assertEqual(result["configure"]["status"], "reporting_restored")
-        self.health.configure["finishedAt"] = now - 1000
+        self.health.configure["finishedAt"] = now - 5000  # Past the 1 h interval of the stalled fields.
         self.health.observations.fields = {}
         self.assertEqual(self.snapshot(now, now - 30)["configure"]["status"], "no_report")
+
+    def test_configure_waits_for_every_stalled_field(self):
+        now = int(__import__("time").time())
+        self.health.observations.since = now - 86400
+        self.health.observations.clock = lambda: now - 20000
+        self.health.observe_fields({"ieee": self.VALVE, "observedAtMs": (now - 20000) * 1000,
+                                    "fields": {"window_override": False}})
+        self.health.start_configure(self.VALVE, self.publish)
+        self.health.observe_configure({"status": "ok", "transaction": self.sent[0][1]["transaction"]})
+        self.health.observations.clock = lambda: now + 5
+        others = {name: value for name, value in self.VALVE_FIELDS.items() if name != "window_override"}
+        self.health.observe_fields({"ieee": self.VALVE, "observedAtMs": (now + 5) * 1000, "fields": others})
+        row = self.snapshot(now + 5, now + 5)
+        self.assertEqual(row["configure"]["status"], "awaiting_report")
+        self.health.configure["finishedAt"] = now - 1000  # past 15 min, inside the 1 h report interval
+        self.assertEqual(self.snapshot(now + 5, now + 5)["configure"]["status"], "awaiting_report")
+        self.health.observe_fields({"ieee": self.VALVE, "observedAtMs": (now + 5) * 1000,
+                                    "fields": {"window_override": False}})
+        self.assertEqual(self.snapshot(now + 5, now + 5)["configure"]["status"], "reporting_restored")
 
 
 if __name__ == "__main__":
