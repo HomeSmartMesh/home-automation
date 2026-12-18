@@ -4,13 +4,14 @@ const ShellyValveDelivery = require("./shelly_valve_delivery.js");
 
 function setup(t, model = "SBTR-001AEU") {
     t.mock.timers.enable({ apis: ["setInterval", "Date"] });
-    const sent = [], warnings = [], blinks = [];
+    const sent = [], reads = [], warnings = [], blinks = [];
     const valve = { awake: true };
     let receive, report;
     const meta = {};
     const records = meta.shelly_trv_heating_setpoints_v4 = {};
     const device = { ieeeAddr: "0x1", definition: { model }, zh: { meta, getEndpoint: () => ({
         command: async (...args) => { blinks.push(args); if (!valve.awake) throw new Error("Data confirm error"); },
+        read: async (...args) => { reads.push(args); if (!valve.awake) throw new Error("TIMEOUT"); },
     }) } };
     const bus = {
         onMQTTMessage(owner, callback) { receive = callback; },
@@ -24,14 +25,14 @@ function setup(t, model = "SBTR-001AEU") {
         { get: () => ({ mqtt: { base_topic: "lzig" } }) }, { warning: (text) => warnings.push(text) });
     extension.start();
     t.after(() => extension.stop());
-    return { extension, sent, warnings, records, blinks, valve, tick: (ms = 3_000) => t.mock.timers.tick(ms),
+    return { extension, sent, reads, warnings, records, blinks, valve, tick: (ms = 3_000) => t.mock.timers.tick(ms),
              get: (body) => receive({ topic: "lzig/living trv/get", message: JSON.stringify(body) }),
              report: (data) => report({ device, type: "readResponse", cluster: "hvacThermostat", data }),
              set: (body, name = "living trv") => receive({ topic: `lzig/${name}/set`, message: JSON.stringify(body) }) };
 }
 
 test("resends a failed write, reads back a sent one and stops once confirmed", async (t) => {
-    const { extension, sent, records, tick, set } = setup(t);
+    const { extension, sent, reads, records, tick, set } = setup(t);
     set({ system_mode: "off" });
     records.system_mode = { status: "pending", deliveryStatus: "pending" };
     tick();
@@ -41,12 +42,12 @@ test("resends a failed write, reads back a sent one and stops once confirmed", a
     assert.deepEqual(sent.pop(), ["lzig/living trv/set", { system_mode: "off" }]);
     records.system_mode = { status: "sent", deliveryStatus: "sent" };
     tick();
-    assert.deepEqual(sent.pop(), ["lzig/living trv/get", { system_mode: "" }]);
+    assert.deepEqual(reads.pop(), ["hvacThermostat", ["systemMode"], { timeout: 3_000, sendPolicy: "immediate" }]);
     records.system_mode.status = "confirmed";
     tick();
     await settle();
     tick(9_000);
-    assert.deepEqual(sent, []);
+    assert.deepEqual([...sent, ...reads], []);
     assert.equal(extension.timer, undefined);
 });
 
@@ -121,17 +122,31 @@ test("gives up with a warning and does not extend its own deadline", (t) => {
     assert.equal(extension.waiting.size, 0);
 });
 
-test("repeats a read until the valve answers it", (t) => {
-    const { extension, sent, tick, get, report } = setup(t);
+test("repeats a read quietly until the valve answers it", async (t) => {
+    const { extension, sent, reads, warnings, valve, tick, get, report } = setup(t);
+    valve.awake = false;
     get({ occupied_heating_setpoint: "" });
     tick();
+    await settle();
     report({ localTemp: 2000 });
     tick();
-    assert.deepEqual(sent, Array(2).fill(["lzig/living trv/get", { occupied_heating_setpoint: "" }]));
+    await settle();
+    assert.deepEqual(reads, Array(2).fill(["hvacThermostat", ["occupiedHeatingSetpoint"], { timeout: 3_000, sendPolicy: "immediate" }]));
     report({ occupiedHeatingSetpoint: 2100 });
     tick(9_000);
-    assert.equal(sent.length, 2);
+    assert.equal(reads.length, 2);
+    assert.deepEqual([...sent, ...warnings], []);
     assert.equal(extension.timer, undefined);
+});
+
+test("warns once when a read is never answered", async (t) => {
+    const { extension, reads, warnings, valve, tick, get } = setup(t);
+    valve.awake = false;
+    get({ system_mode: "" });
+    for (let i = 0; i < 45; i++) { tick(); await settle(); }
+    assert.equal(reads.length, 39);
+    assert.equal(warnings.length, 1);
+    assert.equal(extension.waiting.size, 0);
 });
 
 test("ignores other devices and other messages", (t) => {

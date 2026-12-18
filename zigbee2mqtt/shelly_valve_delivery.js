@@ -4,6 +4,8 @@
 // 3 s, so a single write is usually lost. The converter keeps the command, but only resends it when
 // the valve reports by itself, which can take many minutes. This extension keeps a frame waiting
 // until the valve confirms the value, and repeats a read until the valve answers. Senders publish once.
+// Repeated reads go straight to the valve: one that misses its poll is expected, and Zigbee2MQTT would
+// show each as an error. Only a valve that stays silent until the deadline is worth a warning.
 //
 // Once the valve confirms a new mode, its display blinks, so that someone who opened or closed a window
 // sees that heating paused or resumed. The display is otherwise dark.
@@ -90,12 +92,20 @@ module.exports = class ShellyValveDelivery {
                 served.add(item.name);
                 // A failed write goes out again. A sent one only needs reading back: setting the mode
                 // the valve already has produces no report of its own.
-                if (item.read) this.send(`${item.topic}/get`, { [item.key]: "" });
+                if (item.read) this.read(item);
                 else if (record.deliveryStatus === "failed") this.send(`${item.topic}/set`, { [item.key]: item.value });
-                else if (record.deliveryStatus === "sent") this.send(`${item.topic}/get`, { [item.key]: "" });
+                else if (record.deliveryStatus === "sent") this.read(item);
             }
         }
         if (!this.waiting.size) this.rest();
+    }
+
+    read(item) {
+        // The same read as the converter's. The answer arrives as a normal message from the valve.
+        this.zigbee.resolveEntity(item.name)?.zh.getEndpoint(1)
+            ?.read("hvacThermostat", [KEYS[item.key]], { timeout: INTERVAL_MS, sendPolicy: "immediate" })
+            // The valve was asleep. The next tick tries again.
+            .catch(() => {});
     }
 
     blink(id, item) {
