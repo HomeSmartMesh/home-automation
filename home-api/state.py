@@ -115,7 +115,7 @@ class HomeState:
                 # The per-attribute feed uses new keys so old cached observations cannot seed it.
                 for attribute, field in (
                     (self.setpoint_property(room), self.heating_target_field(room)),
-                    ("current_heating_setpoint", self.room_field(room, "effectiveTargetC")),
+                    (self.effective_property(room), self.room_field(room, "effectiveTargetC")),
                     ("local_temperature", self.room_field(room, "valveTemperatureC")),
                 ):
                     topic = f"{valve_topic}/{attribute}"
@@ -154,9 +154,24 @@ class HomeState:
         # Keep the existing primary-zone database keys and command tracking.
         return field if room is self.heating else f"heating:{room['id']}:{field}"
 
+    def effective_property(self, room):
+        """The attribute holding the target the valve regulates to."""
+        return "occupied_heating_setpoint" if room.get("valve") == "shelly" else "current_heating_setpoint"
+
+    def command_timeout(self, entity):
+        """Seconds to wait for confirmation. A sleepy valve can need longer than the common default."""
+        room = self.heating_by_id.get(entity, {})
+        return room.get("command_timeout_seconds", self.config["command_timeout_seconds"])
+
+    def request_sleepy_targets(self):
+        """Ask for targets that would otherwise stay unconfirmed until an hourly report."""
+        for room in self.heating_rooms:
+            if room.get("valve") == "shelly":
+                self.publish(room["topic"] + "/get", {self.setpoint_property(room): ""})
+
     def setpoint_property(self, room):
         if self.eurotronic_display_target:
-            return "current_heating_setpoint"
+            return self.effective_property(room)
         return room.get("setpoint_property", self.heating["setpoint_property"])
 
     def valve_diagnostics_topic(self, room):
@@ -167,13 +182,13 @@ class HomeState:
     def heating_target_field(self, room):
         field = "targetC"
         if self.valve_diagnostics_topic(room):
-            field = ("effectiveTargetC" if self.setpoint_property(room) == "current_heating_setpoint"
+            field = ("effectiveTargetC" if self.setpoint_property(room) == self.effective_property(room)
                      else "reportedCommandTargetC")
         return self.room_field(room, field)
 
     def heating_paused(self, room):
         mode, _, _ = self.observations.get(self.room_field(room, "mode"), (None, None, None))
-        return self.setpoint_property(room) == "current_heating_setpoint" and mode == "off"
+        return self.setpoint_property(room) == self.effective_property(room) and mode == "off"
 
     def heating_limits(self, room, dedicated):
         minimum = room.get("min_c", self.heating["min_c"])
@@ -298,7 +313,7 @@ class HomeState:
             self.db.execute(
                 """UPDATE commands SET status='confirmed'
                    WHERE entity=? AND value=? AND status='pending' AND CAST(deadline-? AS INTEGER)<=?""",
-                (entity, json.dumps(value), self.config["command_timeout_seconds"], observed),
+                (entity, json.dumps(value), self.command_timeout(entity), observed),
             )
         return True
 
@@ -510,7 +525,7 @@ class HomeState:
             with self.db:
                 self.db.execute("INSERT INTO commands VALUES (?, ?, ?, ?, ?, ?)",
                                 (principal, request_id, entity_id, encoded, status,
-                                 self.clock() + self.config["command_timeout_seconds"]))
+                                 self.clock() + self.command_timeout(entity_id)))
             if status == "pending" and not self.publish(entity["topic"] + "/set", payload):
                 with self.db:
                     self.db.execute("UPDATE commands SET status='unresolved' WHERE principal=? AND id=?",

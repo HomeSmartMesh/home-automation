@@ -155,6 +155,11 @@ health_field_contracts:
       pi_heating_demand: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
       current_heating_setpoint: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
       window_override: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
+    SBTR-001AEU:
+      local_temperature: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
+      pi_heating_demand: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
+      occupied_heating_setpoint: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
+      window_override: {minimum_interval_seconds: 0, maximum_interval_seconds: 3600}
     MCCGQ11LM:
       contact: {on_change: true}
       battery: {}
@@ -174,7 +179,7 @@ event_storage:
     devices: registered_zigbee_thermostats
     source: inbound_attribute_report_or_read_response
     store: observed_fields_only
-    fields: [pi_heating_demand, current_heating_setpoint, local_temperature, window_override, trv_mode, valve_position]
+    fields: [pi_heating_demand, current_heating_setpoint, occupied_heating_setpoint, local_temperature, window_override, trv_mode, valve_position]
   heating_faults:
     devices: registered_zigbee_thermostats
     source: inbound_attribute_report_or_read_response

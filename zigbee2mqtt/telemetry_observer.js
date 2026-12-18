@@ -44,14 +44,23 @@ module.exports = class TelemetryObserver {
     }
 
     thermostat({device, type, cluster, endpoint, data}) {
-        if (device.zh.modelID !== "SPZB0001" || endpoint?.ID !== 1 || cluster !== "hvacThermostat" ||
+        const shelly = device.zh.modelID === "BLU TRV";
+        if ((!shelly && device.zh.modelID !== "SPZB0001") || endpoint?.ID !== 1 || cluster !== "hvacThermostat" ||
             !["attributeReport", "readResponse"].includes(type)) return;
         const fields = {};
         const copy = (key, value, min, max, scale = 1) => {
             if (Number.isInteger(value) && value >= min && value <= max) fields[key] = value / scale;
         };
-        copy("current_heating_setpoint", data.currentHeatingSetpoint ?? data[0x4003], 500, 3000, 100);
         copy("local_temperature", data.localTemp, -5000, 10000, 100);
+        if (shelly) {
+            copy("occupied_heating_setpoint", data.occupiedHeatingSetpoint, 400, 3000, 100);
+            copy("pi_heating_demand", data.pIHeatingDemand, 0, 100);
+            // Heat Cut closes this valve with system mode off, so off is its window state.
+            if (Number.isInteger(data.systemMode)) fields.window_override = data.systemMode === 0;
+            this.observation(device, fields, type);
+            return;
+        }
+        copy("current_heating_setpoint", data.currentHeatingSetpoint ?? data[0x4003], 500, 3000, 100);
         copy("pi_heating_demand", data.pIHeatingDemand, 0, 255);
         if ("pi_heating_demand" in fields) fields.pi_heating_demand = Math.round(fields.pi_heating_demand * 100 / 255);
         copy("trv_mode", data.trvMode ?? data[0x4000], 1, 2);

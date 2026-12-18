@@ -95,7 +95,7 @@ class HeatingControl:
                 return not pending or not state.connected
 
             with state.changed:
-                state.changed.wait_for(confirmed, timeout=state.config["command_timeout_seconds"])
+                state.changed.wait_for(confirmed, timeout=max(map(state.command_timeout, pending)))
                 confirmed()
         return {"results": [
             {"id": entity, "status": "unconfirmed" if item["status"] == "pending" else item["status"]}

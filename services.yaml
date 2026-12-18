@@ -5,7 +5,6 @@ used:
     - hue : hue light control
     - zigbee2mqtt: 
     - pc_power: 
-    - watchbots: Telegram bot to watch MQTT sensor liveliness + battery
     - influxdb: 
     - mosquitto: eclipse-mosquitto
 
@@ -19,6 +18,7 @@ not_used:
     - lapse
     - lifx
     - home_status
+    - watchbots: replaced by the app's health views, parked in archive/watchbots
 
 other:
     webapps:
@@ -40,7 +40,6 @@ other:
         - lapse
         - lifx
         - pc_power
-        - watchbots
         - roll
     installed:
         - influxdb

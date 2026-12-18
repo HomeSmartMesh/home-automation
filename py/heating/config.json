@@ -17,9 +17,9 @@
         "subscribe" :true
     },
     "heatings":{
-        "living heat":{
-            "type":"eurotronic",
-            "topic":"lzig/living heat/set",
+        "living trv":{
+            "type":"shelly",
+            "topic":"lzig/living trv/set",
             "Apertures":[
                 "balcony door",
                 "balcony window right",

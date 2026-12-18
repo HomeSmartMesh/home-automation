@@ -493,6 +493,7 @@ devices:
         input_clusters: ["genAnalogInput", "genIdentify"]
         output_clusters: ["genAnalogInput", "genGroups", "genIdentify", "genScenes"]
 
+  # Removed from the house on 2026-12-18 and replaced by "living trv".
   "0x00158d000192dd3e":
     name: "living heat"
     model: SPZB0001

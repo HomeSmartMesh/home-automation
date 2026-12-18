@@ -29,7 +29,7 @@ class SharedStateTest(unittest.TestCase):
 
     def live(self):
         self.state.observe(self.config["light"]["topic"], {"state": "OFF"}, False)
-        self.observe_valve("livingroom", "current_heating_setpoint", 20, int(self.now * 1000))
+        self.observe_valve("livingroom", "occupied_heating_setpoint", 20, int(self.now * 1000))
         self.state.observe(self.config["heating"]["ambient_topic"], {"temperature": 18.5}, False)
 
     def observe_valve(self, room, attribute, value, millis, retained=False):
@@ -57,16 +57,22 @@ class SharedStateTest(unittest.TestCase):
             self.state.submit("user", command)
         command["value"] = 21
         self.state.submit("user", command)
-        self.assertEqual(self.published[-1][1], {"current_heating_setpoint": 21})
+        self.assertEqual(self.published[-1], ("lzig/living trv/set", {"occupied_heating_setpoint": 21}))
         self.state.observe(self.config["heating"]["topic"], {"occupied_heating_setpoint": 21}, False)
         self.assertEqual(self.state.command("user", command["requestId"])["status"], "pending")
-        self.observe_valve("livingroom", "current_heating_setpoint", 21, 100_000)
+        self.observe_valve("livingroom", "occupied_heating_setpoint", 21, 100_000)
         self.assertEqual(self.state.command("user", command["requestId"])["status"], "confirmed")
         self.state.observe(self.config["heating"]["topic"], {"system_mode": "off"}, False)
         self.assertFalse(self.state.snapshot()["heating"]["writable"])
         with self.assertRaises(RequestError):
             self.state.submit("user", {"requestId": str(uuid4()), "entityId": "livingroom", "value": 20})
         self.assertEqual(self.state.snapshot()["heating"]["temperatureC"]["value"], 18.5)
+
+    def test_shelly_target_is_requested_on_connect_and_has_its_own_timeout(self):
+        self.state.request_sleepy_targets()
+        self.assertEqual(self.published, [("lzig/living trv/get", {"occupied_heating_setpoint": ""})])
+        self.assertEqual(self.state.command_timeout("livingroom"), 30)
+        self.assertEqual(self.state.command_timeout("office"), self.config["command_timeout_seconds"])
 
     def test_restart_recovers_values_without_replaying(self):
         self.live()
@@ -81,7 +87,7 @@ class SharedStateTest(unittest.TestCase):
     def test_device_timestamp_survives_retained_replay(self):
         heating = self.config["heating"]
         self.state.observe(heating["topic"], {"system_mode": "auto"}, True)
-        self.observe_valve("livingroom", "current_heating_setpoint", 20, 95_000, retained=True)
+        self.observe_valve("livingroom", "occupied_heating_setpoint", 20, 95_000, retained=True)
         self.observe_valve("livingroom", "local_temperature", 18, 95_000, retained=True)
         snapshot = self.state.snapshot()["heating"]
         self.assertEqual(snapshot["targetC"],
@@ -89,7 +95,7 @@ class SharedStateTest(unittest.TestCase):
         self.assertEqual(snapshot["thermostatC"]["value"], 18)
         self.assertEqual(snapshot["mode"]["value"], "auto")
         self.now += 3
-        self.observe_valve("livingroom", "current_heating_setpoint", 20, 95_000, retained=True)
+        self.observe_valve("livingroom", "occupied_heating_setpoint", 20, 95_000, retained=True)
         self.assertEqual(self.state.snapshot()["heating"]["targetC"], snapshot["targetC"])
 
     def test_hue_bridge_failure_keeps_previous_aged_values(self):
@@ -219,7 +225,7 @@ class SharedStateTest(unittest.TestCase):
             with self.subTest(room=room["id"]):
                 self.state.observe(room["topic"], {"occupied_heating_setpoint": 25}, False)
                 self.assertIsNone(self.state.room_snapshot(room)["targetC"]["value"])
-                self.observe_valve(room["id"], "current_heating_setpoint", number, 99_000)
+                self.observe_valve(room["id"], self.state.effective_property(room), number, 99_000)
                 snapshot = self.state.room_snapshot(room)
                 self.assertEqual(snapshot["targetC"], snapshot["effectiveTargetC"])
                 self.assertEqual(snapshot["targetC"]["value"], number)

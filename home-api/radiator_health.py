@@ -32,7 +32,7 @@ LOW_DEMAND = 2
 THERMOSTAT_AGE = 66 * MINUTE
 SENSOR_AGE = 35 * MINUTE
 TRV_FIELDS = {"trv_mode", "valve_position", "pi_heating_demand", "current_heating_setpoint",
-              "local_temperature", "window_override"}
+              "occupied_heating_setpoint", "local_temperature", "window_override"}
 VERIFY = {"trv_mode": 1, "valve_position": 0}
 # A Spirit head can accept and read back position 0 without moving its motor. Driving it fully open
 # first makes it run its whole stroke to the closing stop. pi_heating_demand follows the motor.
@@ -77,6 +77,10 @@ class RadiatorHealth:
                     if key in {"valve", "radiator", "ambient"}}
         self.event_topic = f"{base}/bridge/event"
         self.command_topic = f"{base}/+/set"
+
+    def target_field(self, room):
+        # A Shelly valve regulates to its occupied setpoint. Direct-control actions stay Eurotronic only.
+        return self.rooms[room].get("target_field", "current_heating_setpoint")
 
     def start(self):
         if self.rooms:
@@ -195,7 +199,7 @@ class RadiatorHealth:
                     self.invalidate_override(room, "override_lost")
                 if is_valve and key == "pi_heating_demand" and value > LOW_DEMAND:
                     self.demand_seen[room] = stamp
-                if (is_valve and key == "current_heating_setpoint" and previous is not None
+                if (is_valve and key == self.target_field(room) and previous is not None
                         and previous != value and source == "attributeReport"):
                     # A target the valve reports changing on its own was set at the valve, by hand.
                     # Treat it as a command: the person there is the reason for any heat that follows.
@@ -217,7 +221,7 @@ class RadiatorHealth:
                 result[label + "At"] = stamp
                 return value
 
-        target = copy(row["valve"], "current_heating_setpoint", "targetC", THERMOSTAT_AGE)
+        target = copy(row["valve"], self.target_field(room), "targetC", THERMOSTAT_AGE)
         local = copy(row["valve"], "local_temperature", "valveC", THERMOSTAT_AGE)
         demand = copy(row["valve"], "pi_heating_demand", "demand", THERMOSTAT_AGE)
         window = copy(row["valve"], "window_override", "windowOverride", THERMOSTAT_AGE)

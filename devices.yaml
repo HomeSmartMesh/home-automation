@@ -18,7 +18,7 @@ friendly_names:
     '0xa4c1386a06d60149': livingroom weather
     '0xa4c138196b4c3f43': livingroom heater weather
     '0xa4c13873ef8be4ee': bedroom weather
-    '0x00158d000192dd3e': living heat
+    '0xcca823fffe2a1ebc': living trv
     '0x00158d0001922d4f': bedroom heat
     '0x00158d0001922d10': bathroom heat
     '0x50325ffffe03470f': office heat
@@ -64,6 +64,7 @@ friendly_names:
     '0xa4c138292a358f9d': office air
     '0xa4c13884f0c7e864': air box
   zigbee_unused:
+    '0x00158d000192dd3e': living heat
     '0x00158d00051e1276': bedroom heat weather CR
     '0x00158d0005484ec5': living heat weather CR
     '0x00158d000543fc96': office weather CR
@@ -72,6 +73,15 @@ friendly_names:
     '0x00158d0001e7a12b': test button
     '0x804b50fffe1a447f': weather round display
     '0x00158d0001922d22': office heat Euro
+# Installed radiator valves by make, as Zigbee2MQTT friendly names.
+valves:
+  eurotronic:
+  - bathroom heat
+  - bedroom heat
+  - kitchen heat
+  - office heat
+  shelly:
+  - living trv
 rooms:
   livingroom:
   - shelly routers servers
@@ -109,6 +119,8 @@ functions:
   - bedroom window
   - kitchen window
   - entrance door
+  heat:
+  - living trv
   environment:
   - office air
   - air box

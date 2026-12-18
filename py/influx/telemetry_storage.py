@@ -10,6 +10,9 @@ from influxdb_client import Point, WritePrecision
 
 
 LOG = logging.getLogger(__name__)
+SHELLY_VALVE = "SBTR-001AEU"
+VALVE_MODELS = ("SPZB0001", SHELLY_VALVE)
+TEMPERATURES = ("current_heating_setpoint", "occupied_heating_setpoint", "local_temperature")
 
 
 class TelemetryStorage:
@@ -20,7 +23,7 @@ class TelemetryStorage:
         self.lock = RLock()
         self.windows = {}
         self.previous = {}
-        self.valves = set()
+        self.valves = {}
         self.contact_names = set()
         self.known_sockets = {item["ieee"]: item for item in policy["sockets"].values() if "ieee" in item}
         self.meters = self.known_sockets
@@ -108,9 +111,15 @@ class TelemetryStorage:
             events.append(self.point("button_event", "lzig", name, {"action": fields["action"]}, stamp))
         if type(fields.get("battery")) in (int, float) and 0 <= fields["battery"] <= 100:
             events.append(self.point("battery_observation", "lzig", ieee, {"percentage": float(fields["battery"])}, stamp))
-        if packet.get("model") == "SPZB0001" and packet["source"] in ("attributeReport", "readResponse"):
+        if packet.get("model") in VALVE_MODELS and packet["source"] in ("attributeReport", "readResponse"):
             keys = self.policy["event_storage"]["heating_observations"]["fields"]
             values = {key: fields[key] for key in keys if type(fields.get(key)) in (bool, int, float)}
+            # JSON drops the decimals of a whole degree, and Influx rejects a field that changes type
+            # within a weekly shard. Separate points keep such a rejection from losing the other fields.
+            for key in TEMPERATURES:
+                if key in values:
+                    events.append(self.point("heating_observation", "lzig", name, {key: float(values.pop(key))},
+                                             stamp, {"source": packet["source"]}))
             if "error_status" in fields and self.changed((ieee, "error_status"), fields["error_status"]):
                 values["error_status"] = fields["error_status"]
             if values:
@@ -132,8 +141,8 @@ class TelemetryStorage:
             self.socket_topics = {f'lzig/{item["friendly_name"]}' for item in devices
                                   if item["ieee_address"] in self.meters}
             self.socket_topics.update(item["mqtt_topic"] for item in self.meters.values())
-            self.valves = {f'lzig/{item[key]}' for item in devices
-                           if (item.get("definition") or {}).get("model") == "SPZB0001"
+            self.valves = {f'lzig/{item[key]}': item["definition"]["model"] for item in devices
+                           if (item.get("definition") or {}).get("model") in VALVE_MODELS
                            for key in ("friendly_name", "ieee_address")}
             self.contact_names = {item[key] for item in devices
                                   if any(entry.get("property") == "contact" for entry in
@@ -163,7 +172,8 @@ class TelemetryStorage:
                               ("current_heating_setpoint", "occupied_heating_setpoint", "trv_mode", "valve_position")
                               if type(fields.get(key)) in (int, float)}
                     mode = fields.get("system_mode")
-                    if mode in ("off", "auto"):
+                    # Heat Cut resumes a Shelly valve with heat and a Eurotronic with auto.
+                    if mode in ("off", "heat" if self.valves[topic[:-4]] == SHELLY_VALVE else "auto"):
                         logged["requested_window_override"] = mode == "off"
                     elif isinstance(mode, str):
                         logged["requested_mode"] = mode

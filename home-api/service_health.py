@@ -18,6 +18,13 @@ SERVICES = {
     "mosquitto.service": ("MQTT broker", False),
     "influxdb.service": ("InfluxDB", False),
     "influx_mqtt.service": ("MQTT to InfluxDB", True),
+    "heat_cut.service": ("Heat Cut", True),
+    "bathroom.service": ("Bathroom automation", True),
+    "pc_power.service": ("PC Power", True),
+    "telemetry-policy.service": ("Telemetry policy", True),
+    "home-console-https.service": ("Home Console HTTPS", True),
+    "astro.service": ("Astro web page", True),
+    "home-3d.service": ("Home 3D", True),
 }
 WINDOW = 86400
 INTERVAL = 30

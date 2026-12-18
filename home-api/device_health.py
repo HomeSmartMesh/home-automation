@@ -44,6 +44,7 @@ SEED_ATTRIBUTES = {
     ("hvacThermostat", "pIHeatingDemand"): "pi_heating_demand",
     ("hvacThermostat", "currentHeatingSetpoint"): "current_heating_setpoint",
     ("hvacThermostat", "16387"): "current_heating_setpoint",
+    ("hvacThermostat", "occupiedHeatingSetpoint"): "occupied_heating_setpoint",
     ("hvacThermostat", "hostFlags"): "window_override",
     ("hvacThermostat", "16392"): "window_override",
     ("msTemperatureMeasurement", "measuredValue"): "temperature",

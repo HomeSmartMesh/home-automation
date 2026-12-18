@@ -327,6 +327,8 @@ def main():
         if message_id == state_subscription:
             connected = bool(reasons) and all(not reason.is_failure for reason in reasons)
             state.broker_status(connected)
+            if connected:
+                state.request_sleepy_targets()
             if retro:
                 retro.broker_status(connected)
 

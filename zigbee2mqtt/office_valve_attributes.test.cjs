@@ -51,7 +51,7 @@ test("dates current, occupied and local temperature independently", (t) => {
     assert.equal(readings.get("heating_demand").valuePct, 100);
     assert.equal(readings.get("valve-diagnostics/kitchen/heating_demand").valuePct, 0);
     for (const [name, room] of [
-        ["living heat", "livingroom"], ["bedroom heat", "bedroom"], ["kitchen heat", "kitchen"],
+        ["bedroom heat", "bedroom"], ["kitchen heat", "kitchen"],
         ["bathroom heat", "bathroom"], ["office heat", "office"],
     ]) {
         const device = { name, zh: { modelID: "SPZB0001" } };
@@ -69,6 +69,13 @@ test("dates current, occupied and local temperature independently", (t) => {
             valueC: 18.5, observedAtMs: 3_000, kind: "attributeReport", reportObservedAtMs: 3_000,
         });
     }
+    // The Shelly valve reports demand directly in percent and has no separate display target.
+    const shelly = { name: "living trv", zh: { modelID: "BLU TRV" } };
+    receive({ ...event, device: shelly, data: { occupiedHeatingSetpoint: 2100, pIHeatingDemand: 30 } });
+    assert.equal(readings.get("valve-diagnostics/livingroom/occupied_heating_setpoint").valueC, 21);
+    assert.equal(readings.get("valve-diagnostics/livingroom/heating_demand").valuePct, 30);
+    receive({ ...event, device: shelly, data: { pIHeatingDemand: 101 } });
+    assert.equal(readings.get("valve-diagnostics/livingroom/heating_demand").valuePct, 30);
     assert.equal(readings.has("valve-diagnostics/livingroom/observer"), false);
     pilot.stop();
     assert.equal(receive, null);

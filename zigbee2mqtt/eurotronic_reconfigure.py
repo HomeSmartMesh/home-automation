@@ -13,50 +13,15 @@ from typing import Any
 from uuid import uuid4
 
 
-def _load_json(path: Path) -> Any:
-    with path.open("r", encoding="utf-8") as f:
-        return json.load(f)
-
-def _load_config(path: Path) -> Any:
-    suffix = path.suffix.lower()
-    if suffix == ".json":
-        return _load_json(path)
-    if suffix in (".yaml", ".yml"):
-        try:
-            import yaml  # type: ignore
-        except Exception as e:  # pragma: no cover
-            raise SystemExit(
-                "Missing dependency: pyyaml. Install it (e.g. `pip3 install pyyaml`) and retry.\n"
-                f"Import error: {e}"
-            )
-        with path.open("r", encoding="utf-8") as f:
-            return yaml.safe_load(f)
-    raise SystemExit(f"Unsupported config type: {path} (expected .yaml/.yml/.json)")
-
-
-def _devices_from_watchbots_config(*, path: Path, list_name: str, base_topic: str) -> list[str]:
-    cfg = _load_config(path)
-    topics = cfg["mqtt"]["lists"][list_name]
-    devices: list[str] = []
-    for topic in topics:
-        if not isinstance(topic, str) or not topic.strip():
-            continue
-        t = topic.strip()
-        prefix = f"{base_topic}/"
-        if t.startswith(prefix):
-            devices.append(t[len(prefix) :])
-        elif "/" in t:
-            devices.append(t.split("/", 1)[1])
-        else:
-            devices.append(t)
-    # keep order, drop dupes
-    out: list[str] = []
-    seen: set[str] = set()
-    for dev in devices:
-        if dev not in seen:
-            out.append(dev)
-            seen.add(dev)
-    return out
+def _installed_eurotronics(path: Path) -> list[str]:
+    try:
+        import yaml  # type: ignore
+    except Exception as e:  # pragma: no cover
+        raise SystemExit(
+            "Missing dependency: pyyaml. Install it (e.g. `pip3 install pyyaml`) and retry.\n"
+            f"Import error: {e}"
+        )
+    return yaml.safe_load(path.read_text(encoding="utf-8"))["valves"]["eurotronic"]
 
 
 @dataclass
@@ -161,29 +126,18 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--timeout-s", type=float, default=30.0)
 
     parser.add_argument(
-        "--watchbots-config",
-        default=str(Path(__file__).resolve().parents[1] / "watchbots" / "config.yaml"),
-        help="Used only when no --device is provided.",
+        "--devices-file",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "devices.yaml",
+        help="Lists the installed valves. Used only when no --device is provided.",
     )
-    parser.add_argument("--watchbots-list", default="eurotronics", help="List name under watchbots config mqtt.lists.")
-
     parser.add_argument("--device", action="append", default=[], help="Friendly name or IEEE address; repeatable.")
 
     args = parser.parse_args(argv)
 
     devices: list[str] = [d.strip() for d in args.device if d and d.strip()]
     if not devices:
-        cfg_path = Path(args.watchbots_config)
-        if not cfg_path.exists():
-            print(f"error: no --device provided and watchbots config not found: {cfg_path}", file=sys.stderr)
-            return 2
-        devices = _devices_from_watchbots_config(path=cfg_path, list_name=args.watchbots_list, base_topic=args.base_topic)
-        if not devices:
-            print(
-                f"error: watchbots list '{args.watchbots_list}' is empty (file: {cfg_path})",
-                file=sys.stderr,
-            )
-            return 2
+        devices = _installed_eurotronics(args.devices_file)
 
     try:
         results = _configure_devices(

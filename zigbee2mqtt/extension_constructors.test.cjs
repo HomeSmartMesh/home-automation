@@ -29,3 +29,17 @@ test("TelemetryObserver reports a publish failure through the logger", async () 
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(warnings, ["Telemetry observer: broker down"]);
 });
+
+test("TelemetryObserver reads a Shelly valve in percent and off as the window state", async () => {
+    const sent = [];
+    const mqtt = { publish: async (topic, payload) => sent.push(JSON.parse(payload)) };
+    const observer = construct(TelemetryObserver, mqtt, { warning() {} });
+    const event = { device: { ieeeAddr: "0x1", name: "living trv", definition: { model: "SBTR-001AEU" }, zh: { modelID: "BLU TRV" } },
+        type: "attributeReport", cluster: "hvacThermostat", endpoint: { ID: 1 } };
+    observer.thermostat({ ...event, data: { pIHeatingDemand: 30, occupiedHeatingSetpoint: 2100, localTemp: 2048, systemMode: 4 } });
+    observer.thermostat({ ...event, data: { systemMode: 0, pIHeatingDemand: 0 } });
+    assert.deepEqual(sent.map((row) => row.fields), [
+        { local_temperature: 20.48, occupied_heating_setpoint: 21, pi_heating_demand: 30, window_override: false },
+        { pi_heating_demand: 0, window_override: true },
+    ]);
+});

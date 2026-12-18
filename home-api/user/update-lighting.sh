@@ -92,7 +92,7 @@ if config["heating_target_source"] == "eurotronic_display":
         room.pop("valve_diagnostics_topic", None)
 config["valve_recovery_rooms"] = template.get("valve_recovery_rooms", {})
 config["radiator_health_rooms"] = template.get("radiator_health_rooms", {})
-for key in ("presets", "control_step_c"):
+for key in ("topic", "valve", "command_timeout_seconds", "fresh_seconds", "presets", "control_step_c"):
     config["heating"][key] = template["heating"][key]
 for key, value in zip(("allow_lighting_writes", "allow_heating_writes"), sys.argv[3:]):
     if value != "keep":

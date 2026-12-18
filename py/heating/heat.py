@@ -16,6 +16,13 @@ eurotronic_system_mode = {
     "set open window":"off",
 }
 
+# The Shelly valve keeps its target while off and has no window mode of its own.
+# zigbee2mqtt/shelly_valve_delivery.js repeats the command until the valve confirms it.
+shelly_system_mode = {
+    "disable open window":"heat",
+    "set open window":"off",
+}
+
 tuya_window_mode = {
     "disable open window":"OFF",
     "set open window":"ON"
@@ -25,6 +32,10 @@ def heater_notify(name,command):
     topic = config["heatings"][name]["topic"]
     if(config["heatings"][name]["type"] == "eurotronic"):
         json_msg = {"system_mode":eurotronic_system_mode[command]}
+        text_msg = json.dumps(json_msg)
+        clientMQTT.publish(topic,text_msg)
+    elif(config["heatings"][name]["type"] == "shelly"):
+        json_msg = {"system_mode":shelly_system_mode[command]}
         text_msg = json.dumps(json_msg)
         clientMQTT.publish(topic,text_msg)
     elif(config["heatings"][name]["type"] == "tuya"):

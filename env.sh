@@ -6,14 +6,17 @@ if [[ -z "${RASPI_HOME:-}" ]]; then
 fi
 
 # Services taken from services.yaml/used; adjust when that file changes.
-RASPI_SYSTEMD_SERVICES=(
+RASPI_USER_SERVICES=(
     heat_cut
     influx_mqtt
     bathroom
+    pc_power
+    astro
+    home-automation-api
+)
+RASPI_SYSTEMD_SERVICES=(
     hue
     zigbee2mqtt
-    pc_power
-    watchbots
     influxdb
     mosquitto
     grafana-server
@@ -23,10 +26,11 @@ RASPI_SYSTEMD_SERVICES=(
 
 _raspi_print_service_status() {
     local service="$1"
+    local scope="${2:---system}"
     local status
     local rc=0
 
-    status="$(systemctl is-active "${service}" 2>/dev/null)" || rc=$?
+    status="$(systemctl "${scope}" is-active "${service}" 2>/dev/null)" || rc=$?
     if [[ ${rc} -ne 0 && -z "${status}" ]]; then
         status="not-found"
     fi
@@ -43,10 +47,10 @@ eurotronic() {
     _eurotronic_usage() {
         cat >&2 <<'EOF'
 usage:
-  eurotronic reconfigure [--device "living heat"] [--timeout-s 30] [--mqtt-host localhost] [--mqtt-port 1883]
+  eurotronic reconfigure [--device "office heat"] [--timeout-s 30] [--mqtt-host localhost] [--mqtt-port 1883]
 
 notes:
-  - With no --device, the device list is read from: watchbots/config.yaml (mqtt.lists.eurotronics)
+  - With no --device, the device list is read from: devices.yaml (valves.eurotronic)
   - Sleepy TRVs must be awake for configure to succeed.
 EOF
     }
@@ -90,7 +94,13 @@ _raspi_http_ready() {
 check() {
     local service
 
-    echo "Systemd:"
+    echo "User services:"
+    for service in "${RASPI_USER_SERVICES[@]}"; do
+        _raspi_print_service_status "${service}" --user
+    done
+
+    echo
+    echo "System services:"
     for service in "${RASPI_SYSTEMD_SERVICES[@]}"; do
         _raspi_print_service_status "${service}"
     done

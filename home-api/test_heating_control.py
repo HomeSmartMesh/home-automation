@@ -29,7 +29,8 @@ class HeatingControlTest(unittest.TestCase):
         if device in self.responding:
             attribute = self.state.setpoint_property(self.rooms[device])
             if action == "get":
-                mode = "auto" if attribute == "current_heating_setpoint" else "off"
+                room = self.rooms[device]
+                mode = "auto" if attribute == self.state.effective_property(room) else "off"
                 payload = {attribute: 19, "system_mode": mode}
             self.state.observe(device, payload, False)
             if base := self.state.valve_diagnostics_topic(self.rooms[device]):
@@ -64,11 +65,12 @@ class HeatingControlTest(unittest.TestCase):
         writes = [(topic, payload) for topic, payload in self.published if topic.endswith("/set")]
         self.assertEqual(len(writes), 4)
         for topic, payload in writes:
-            self.assertEqual(payload, {"current_heating_setpoint": 12})
+            field = "occupied_heating_setpoint" if topic == "lzig/living trv/set" else "current_heating_setpoint"
+            self.assertEqual(payload, {field: 12})
 
     def test_device_feedback_in_the_command_second_confirms_the_write(self):
         self.state.clock = lambda: 100.75
-        topic = "lzig/valve-diagnostics/livingroom/current_heating_setpoint"
+        topic = "lzig/valve-diagnostics/livingroom/occupied_heating_setpoint"
         self.state.observe(topic, {"valueC": 19, "observedAtMs": 99_500, "kind": "attributeReport"}, False)
         self.state.publish = lambda topic, payload: True
         command = {"requestId": str(uuid4()), "entityId": "livingroom", "value": 20}

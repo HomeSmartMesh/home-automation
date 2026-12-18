@@ -1,4 +1,7 @@
 # watchbots
+
+> **Deprecated on 2026-12-18.** The Home Console app's health views replaced these alerts. The service is stopped and disabled on Silent. The list of installed valves now lives in `devices.yaml` under `valves`.
+
 Telegram bots (Telegraf) that watch MQTT topics for:
 - liveliness (topic not updated within a threshold)
 - low battery (field drops below a threshold)

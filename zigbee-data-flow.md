@@ -22,14 +22,14 @@ Our extensions exist to publish stages 1 and 2 on MQTT, so consumers outside Zig
 
 ## Our code inside Zigbee2MQTT
 
-Extensions observe and publish. They never change what Zigbee2MQTT publishes on `lzig/<name>`. The external converter is the one place where we change how Zigbee2MQTT decodes a device.
+Extensions observe and publish. They never change what Zigbee2MQTT publishes on `lzig/<name>`. One extension, `shelly_valve_delivery.js`, also repeats commands to a sleepy valve. The external converter is the one place where we change how Zigbee2MQTT decodes a device.
 
 | File in `zigbee2mqtt/` | Kind | Reads | Publishes | Used by |
 | --- | --- | --- | --- | --- |
-| `telemetry_observer.js` | extension | Stage 2 for all devices: `power`, `energy`, `total_energy`, `current`, `voltage`, `state`, `contact`, `action`, `battery`, `temperature`, `humidity`, `pressure`, `illuminance`, `device_temperature`. Stage 1 for SPZB0001 thermostat attributes. | `lzig/telemetry/observation` with `ieee`, `observedAtMs`, `fields` and `source`. A retained heartbeat on `lzig/telemetry/observer` every 60 s. | Influx writer (socket power and energy, contacts, actions, battery, heating). Home API Health (field ages). |
+| `telemetry_observer.js` | extension | Stage 2 for all devices: `power`, `energy`, `total_energy`, `current`, `voltage`, `state`, `contact`, `action`, `battery`, `temperature`, `humidity`, `pressure`, `illuminance`, `device_temperature`. Stage 1 for radiator valve thermostat attributes (SPZB0001 and Shelly BLU TRV). | `lzig/telemetry/observation` with `ieee`, `observedAtMs`, `fields` and `source`. A retained heartbeat on `lzig/telemetry/observer` every 60 s. | Influx writer (socket power and energy, contacts, actions, battery, heating). Home API Health (field ages). |
 | `battery_voltage_telemetry.js` | extension | Stage 1: battery voltage carried by a spontaneous frame | `lzig/battery-observation/<ieee>` | Influx writer (`battery_observation`) |
-| `office_valve_attributes.js` | extension | Stage 1: Eurotronic SPZB0001 frames | `lzig/valve-diagnostics/<room>/…` and `…/recovery/…` | Home API heating controls and valve recovery |
-| `living_valve_telemetry.js` | extension | Stage 1: Living Room valve cadence | `lzig/valve-diagnostics/livingroom/…` | Valve reporting diagnostics |
+| `office_valve_attributes.js` | extension | Stage 1: Eurotronic SPZB0001 and Shelly BLU TRV frames | `lzig/valve-diagnostics/<room>/…` and `…/recovery/…` | Home API heating controls and valve recovery |
+| `shelly_valve_delivery.js` | extension | `/set` and `/get` for Shelly BLU TRVs, their converter delivery record and thermostat frames | Nothing on MQTT. It repeats the command or read inside Zigbee2MQTT every 3 s until the valve confirms, for at most 2 minutes. | Heat Cut, Home API, every other sender |
 | `pc_socket_observation.js` | extension | Stage 1: PC socket electrical frames | `lzig/pc-observation` | PC control (fresh-power cutoff) |
 | `tuya_plug_immediate_zero.js` | external converter | Not applicable | Changes stage 2 for four plugs. See below. | All stage 2 and stage 3 consumers |
 
@@ -69,7 +69,7 @@ All Zigbee topics use the base topic `lzig`.
 `py/influx/influx_client.py` passes every message to `py/influx/telemetry_storage.py` first. The storage rules come from [telemetry-policy.yaml](telemetry-policy.yaml).
 
 - **Zigbee sockets and meters** are stored only from `lzig/telemetry/observation`. Their own `lzig/<name>` topics are consumed and ignored, so cached values never become new samples. Power is stored as the 30 s window maximum and energy as the last value per 60 s window. Empty windows are omitted. Current, voltage, link quality and internal temperature are not stored.
-- **Valves:** `lzig/<valve>` state is ignored. Thermostat observations become `heating_observation`, and `/set` commands become `heating_command`.
+- **Valves:** `lzig/<valve>` state is ignored. Thermostat observations become `heating_observation` (temperatures always as floats), and `/set` commands become `heating_command`.
 - **Contacts, actions and battery percentage** come from observations.
 - **Battery voltage** comes from `lzig/battery-observation/<ieee>`.
 - **Other Zigbee devices**, such as temperature and humidity sensors, are still written from `lzig/<name>` by `construct_lzig`. The measurement is chosen by field (`temperature` → `weather`, `linkquality` or `contact` → `network`). Stale `last_seen` and retained messages are discarded.

@@ -6,19 +6,14 @@ sudo systemctl enable nrf_mesh.service
 sudo systemctl start nrf_mesh.service
 sudo systemctl status nrf_mesh.service
 
+# Heat Cut, Bathroom and PC Power are user services. Their units are in each `user/` directory.
+
 sudo cp py/hover/hover.service /lib/systemd/system/
 sudo chmod 644 /lib/systemd/system/hover.service
 sudo chmod +x py/hover/hover.py
 sudo systemctl daemon-reload
 sudo systemctl enable hover.service
 sudo systemctl start hover.service
-
-sudo cp js/pc_control/pc_power.service /lib/systemd/system/
-sudo chmod 644 /lib/systemd/system/pc_power.service
-sudo chmod +x js/pc_control/pc.js
-sudo systemctl daemon-reload
-sudo systemctl enable pc_power.service
-sudo systemctl start pc_power.service
 
 sudo cp js/window_roll/roll.service /lib/systemd/system/
 sudo chmod 644 /lib/systemd/system/roll.service
@@ -59,20 +54,6 @@ sudo systemctl daemon-reload
 sudo systemctl enable lapse.service
 sudo systemctl start lapse.service
 
-sudo cp watchbots/watchbots.service /lib/systemd/system/
-sudo chmod 644 /lib/systemd/system/watchbots.service
-sudo chmod +x watchbots/watchbots.js
-sudo systemctl daemon-reload
-sudo systemctl enable watchbots.service
-sudo systemctl start watchbots.service
-
-sudo cp py/bathroom/bathroom.service /lib/systemd/system/
-sudo chmod 644 /lib/systemd/system/bathroom.service
-sudo chmod +x py/bathroom/bathroom.py
-sudo systemctl daemon-reload
-sudo systemctl enable bathroom.service
-sudo systemctl start bathroom.service
-
 sudo cp js/sonos/sonos.service /lib/systemd/system/
 sudo chmod 644 /lib/systemd/system/sonos.service
 sudo chmod +x js/sonos/node-sonos-http-api/server.js
@@ -84,10 +65,8 @@ sudo systemctl start sonos.service
 
 sudo systemctl set-property nrf_mesh.service Framework=raspi_iot
 hover
-pc_power
 roll
 lifx
 hue
 influx_mqtt
 lapse
-watchbots

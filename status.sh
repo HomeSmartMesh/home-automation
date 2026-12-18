@@ -11,22 +11,16 @@ check_service "nrf_mesh"
 check_service "hue"
 check_service "telegraf"
 check_service "zigbee2mqtt"
-check_service "bathroom"
-if [ "$(hostname -s)" = "silent" ]; then
-    if systemctl --user is-active --quiet influx_mqtt.service; then
-        echo "influx_mqtt user service is running"
+for service in heat_cut influx_mqtt bathroom pc_power astro; do
+    if systemctl --user is-active --quiet "$service.service"; then
+        echo "$service user service is running"
     else
-        echo "influx_mqtt user service is inactive"
+        echo "$service user service is inactive"
     fi
-else
-    check_service "influx_mqtt"
-fi
+done
 check_service "lifx"
 check_service "roll"
-check_service "watchbots"
-check_service "heat_cut"
 check_service "home_status"
-check_service "pc_power"
 check_service "lapse"
 
 #check now the Docker Compose containers

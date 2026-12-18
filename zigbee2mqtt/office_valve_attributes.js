@@ -1,15 +1,17 @@
-// Passive Eurotronic telemetry. Retain the deployed extension name.
+// Passive radiator valve telemetry. Retain the deployed extension name.
 const ROOMS = new Map([
-    ["living heat", "livingroom"],
+    ["living trv", "livingroom"],
     ["bedroom heat", "bedroom"],
     ["office heat", "office"],
     ["kitchen heat", "kitchen"],
     ["bathroom heat", "bathroom"],
 ]);
+// Raw demand at fully open: a byte on the Eurotronic Spirit, a percentage on the Shelly BLU TRV.
+const FULL_DEMAND = { SPZB0001: 255, "BLU TRV": 100 };
 const TEMPERATURE_FIELDS = {
     localTemp: { topic: "local_temperature", min: -50, max: 100 },
-    occupiedHeatingSetpoint: { topic: "occupied_heating_setpoint", min: 5, max: 30 },
-    unoccupiedHeatingSetpoint: { topic: "unoccupied_heating_setpoint", min: 5, max: 30 },
+    occupiedHeatingSetpoint: { topic: "occupied_heating_setpoint", min: 4, max: 30 },
+    unoccupiedHeatingSetpoint: { topic: "unoccupied_heating_setpoint", min: 4, max: 30 },
     currentHeatingSetpoint: { topic: "current_heating_setpoint", min: 5, max: 30, legacyId: 0x4003 },
 };
 
@@ -43,7 +45,8 @@ module.exports = class OfficeValveAttributes {
 
     observe({ device, type, cluster, endpoint, data }) {
         const room = ROOMS.get(device.name);
-        if (!room || device.zh.modelID !== "SPZB0001") return;
+        const fullDemand = FULL_DEMAND[device.zh.modelID];
+        if (!room || !fullDemand) return;
         const observedAtMs = Date.now();
         const base = `valve-diagnostics/${room}`;
         const recovery = { observedAtMs, startedAtMs: this.startedAtMs };
@@ -55,9 +58,8 @@ module.exports = class OfficeValveAttributes {
             this.publish("report", recovery, `${base}/recovery`);
         }
         const demand = data?.pIHeatingDemand;
-        if (type === "attributeReport" && Number.isInteger(demand) && demand >= 0 && demand <= 255) {
-            // Match the installed Eurotronic converter's byte-to-percent mapping.
-            const valuePct = Math.round(demand * 100 / 255);
+        if (type === "attributeReport" && Number.isInteger(demand) && demand >= 0 && demand <= fullDemand) {
+            const valuePct = Math.round(demand * 100 / fullDemand);
             this.publish("heating_demand", { valuePct, observedAtMs, kind: type },
                 base);
         }
@@ -77,6 +79,6 @@ module.exports = class OfficeValveAttributes {
 
     publish(field, reading, baseTopic) {
         this.mqtt.publish(`${baseTopic}/${field}`, JSON.stringify(reading), { clientOptions: { retain: true } })
-            .catch((error) => this.logger.warning(`Eurotronic valve diagnostics: ${error.message}`));
+            .catch((error) => this.logger.warning(`Valve diagnostics: ${error.message}`));
     }
 };
