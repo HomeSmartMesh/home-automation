@@ -17,6 +17,7 @@
     "valve": "shelly",
     "command_timeout_seconds": 30,
     "ambient_topic": "lzig/living weather",
+    "radiator_topic": "lzig/living heater weather",
     "min_c": 5,
     "max_c": 27,
     "step_c": 1,
@@ -74,6 +75,7 @@
       "name": "Bedroom",
       "topic": "lzig/bedroom heat",
       "ambient_topic": "lzig/bedroom weather",
+      "radiator_topic": "lzig/bedroom heater weather",
       "presets": [
         {
           "name": "Day",
@@ -116,6 +118,7 @@
       "name": "Office",
       "topic": "lzig/office heat",
       "ambient_topic": "lzig/office weather",
+      "radiator_topic": "lzig/office heater weather",
       "presets": [
         {
           "name": "Cold",

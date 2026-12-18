@@ -11,6 +11,8 @@ from device_health import CONTACT_GRACE_SECONDS
 
 # A paused Eurotronic valve reports this in place of the target it will resume at.
 PAUSED_TARGET_C = 5
+# A radiator sensor reading counts as fresh for as long as in Radiator Health.
+RADIATOR_FRESH_SECONDS = 35 * 60
 
 
 class RequestError(Exception):
@@ -138,6 +140,9 @@ class HomeState:
                 (self.room_field(room, "temperatureC"), "temperature"),
                 (self.room_field(room, "humidityPct"), "humidity"),
             ])
+            if "radiator_topic" in room:
+                self.routes.setdefault(room["radiator_topic"], []).append(
+                    (self.room_field(room, "radiatorC"), "temperature"))
 
         for room in self.climate_rooms:
             self.routes.setdefault(room["ambient_topic"], []).extend([
@@ -246,6 +251,8 @@ class HomeState:
             "thermostatC": self.reading(self.room_field(room, sensed_field), ttl),
             **({"effectiveTargetC": self.reading(self.room_field(room, "effectiveTargetC"), ttl)}
                if diagnosed else {}),
+            **({"radiatorC": self.reading(self.room_field(room, "radiatorC"), RADIATOR_FRESH_SECONDS)}
+               if "radiator_topic" in room else {}),
         }
 
     def notify(self):

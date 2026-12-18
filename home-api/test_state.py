@@ -206,6 +206,20 @@ class SharedStateTest(unittest.TestCase):
         self.assertEqual(recovered,
                          {"value": 100, "observedAt": 103, "timestampSource": "server", "fresh": False})
 
+    def test_radiator_temperature_is_separate_and_only_on_rooms_with_a_sensor(self):
+        self.state.observe("lzig/living heater weather", {"temperature": 46.5}, False)
+        self.state.observe("lzig/bedroom heater weather", {"temperature": 21.3}, False)
+        rooms = {room["id"]: room for room in self.state.snapshot()["heatingRooms"]}
+        self.assertEqual(rooms["livingroom"]["radiatorC"],
+                         {"value": 46.5, "observedAt": 100, "timestampSource": "server", "fresh": True})
+        self.assertIsNone(rooms["livingroom"]["temperatureC"]["value"])
+        self.assertEqual(rooms["bedroom"]["radiatorC"]["value"], 21.3)
+        self.assertIsNone(rooms["office"]["radiatorC"]["value"])
+        self.assertNotIn("radiatorC", rooms["kitchen"])
+        self.assertNotIn("radiatorC", rooms["bathroom"])
+        self.now += 35 * 60
+        self.assertFalse(self.state.snapshot()["heatingRooms"][0]["radiatorC"]["fresh"])
+
     def test_bathroom_humidity_uses_the_configured_thread_topic(self):
         bathroom = next(room for room in self.config["heating_rooms"] if room["id"] == "bathroom")
         self.state.observe(bathroom["ambient_topic"], {"humidity": 54.2}, True)
