@@ -433,6 +433,7 @@ class HomeState:
                 minimum, maximum, step = self.heating_limits(room, dedicated=True)
                 heating_rooms.append({
                     **self.room_snapshot(room),
+                    "valve": room.get("valve", "eurotronic"),
                     "paused": self.heating_paused(room),
                     "resumeTargetC": self.resume_target(room),
                     "control": {"minC": minimum, "maxC": maximum, "stepC": step,
