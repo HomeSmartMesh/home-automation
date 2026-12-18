@@ -1,0 +1,13 @@
+[Unit]
+Description=service used to power on a pc smart socket and an ethernet repeater
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /home/wass/raspi/js/pc_control/pc.js
+Restart=on-failure
+RestartSec=5
+StateDirectory=pc-power
+WorkingDirectory=%S/pc-power
+
+[Install]
+WantedBy=default.target
