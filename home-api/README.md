@@ -31,7 +31,7 @@ If a future rollout sets `HOME_API_WRITE_TOKEN`, command requests must carry `Au
 
 ## Silent LAN deployment
 
-Silent runs `home-automation-api.service` and `home-console-https.service` as systemd user services. The API remains on loopback. Caddy 2.11.9 serves `https://10.0.0.91:8443/api/home/v1/` only on the home subnet and renews its internal TLS certificate. The existing HTTP web services keep their listeners.
+Silent runs `home-automation-api.service` and `home-app-https.service` as systemd user services. The API remains on loopback. Caddy 2.11.9 serves `https://10.0.0.91:8443/api/home/v1/` only on the home subnet and renews its internal TLS certificate. The existing HTTP web services keep their listeners.
 
 Verify the Caddy Linux binary against the [official release checksums](https://github.com/caddyserver/caddy/releases/tag/v2.11.9). Download the pinned dependency wheels from `requirements.txt`, then run `sh user/install.sh /path/to/verified/caddy /path/to/wheels` with the Silent user's systemd manager available. Existing live configuration and CA storage are preserved on reruns. The API defaults to read-only. Plan IP changes with the router's DHCP reservation.
 

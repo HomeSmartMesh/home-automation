@@ -153,6 +153,6 @@
     <text x="937" y="458">lzig/&lt;name&gt;</text>
     <text x="937" y="474">merged state</text>
     <text x="295" y="724" text-anchor="middle">history</text>
-    <text x="442" y="728">HTTPS · home-console-https.service</text>
+    <text x="442" y="728">HTTPS · home-app-https.service</text>
   </g>
 </svg>

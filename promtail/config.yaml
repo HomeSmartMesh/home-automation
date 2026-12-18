@@ -37,14 +37,14 @@ scrape_configs:
   #       job: zigbee
   #       __path__: /opt/zigbee2mqtt/data/log/**/*.log
   
-  - job_name: astro
+  - job_name: home-web
     journal:
       max_age: 12h
     relabel_configs:
-      # Keep only log lines whose systemd unit is astro.service
-      # Astro is a user service, so its own unit is in the user unit label.
+      # Keep only log lines whose systemd unit is home-web.service
+      # The Home Webapp is a user service, so its own unit is in the user unit label.
       - source_labels: ['__journal__systemd_user_unit']
-        regex: astro\.service
+        regex: home-web\.service
         action: keep
 
       # Rename Promtail’s internal label to a simpler "unit"
@@ -58,7 +58,7 @@ scrape_configs:
       # 4) Add an extra label 'app'
       - source_labels: []
         target_label: 'app'
-        replacement: 'astro'
+        replacement: 'home-web'
 
   - job_name: systemd_services
     journal:

@@ -22,8 +22,8 @@ SERVICES = {
     "bathroom.service": ("Bathroom automation", True),
     "pc_power.service": ("PC Power", True),
     "telemetry-policy.service": ("Telemetry policy", True),
-    "home-console-https.service": ("Home Console HTTPS", True),
-    "astro.service": ("Astro web page", True),
+    "home-app-https.service": ("Home App HTTPS", True),
+    "home-web.service": ("Home Webapp", True),
     "home-3d.service": ("Home 3D", True),
 }
 WINDOW = 86400

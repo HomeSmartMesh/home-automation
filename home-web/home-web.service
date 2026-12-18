@@ -1,0 +1,16 @@
+[Unit]
+Description=Home Webapp, heating and switches in the browser (astro-home-control)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node server/server.js
+WorkingDirectory=%h/websites/astro-home-control
+Restart=always
+RestartSec=30s
+Environment="SERVER=http://10.0.0.91:4000"
+Environment="SERVER_HOST=10.0.0.91"
+Environment="SERVER_PORT=4000"
+Environment="MQTT_HOST=localhost"
+
+[Install]
+WantedBy=default.target

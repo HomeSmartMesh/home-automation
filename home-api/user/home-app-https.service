@@ -1,5 +1,5 @@
 [Unit]
-Description=Silent LAN HTTPS ingress for the Home Automation API
+Description=Secure LAN entrance to the Home API for the Home App
 Wants=home-automation-api.service
 After=home-automation-api.service
 

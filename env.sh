@@ -11,7 +11,8 @@ RASPI_USER_SERVICES=(
     influx_mqtt
     bathroom
     pc_power
-    astro
+    home-web
+    home-app-https
     home-automation-api
 )
 RASPI_SYSTEMD_SERVICES=(
