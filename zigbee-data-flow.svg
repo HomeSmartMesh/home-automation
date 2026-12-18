@@ -130,7 +130,7 @@
       <text x="680" y="394">tuya_plug_immediate_zero.js</text>
       <text x="520" y="539">localhost:1883 · base topic lzig</text>
       <text x="180" y="677">influx_mqtt.service</text>
-      <text x="410" y="677">home-automation-api.service</text>
+      <text x="410" y="677">home-api.service</text>
       <text x="640" y="677">telemetry-policy.service</text>
       <text x="870" y="677">pc_power.service</text>
       <text x="180" y="801">bucket mqtt</text>
@@ -153,6 +153,6 @@
     <text x="937" y="458">lzig/&lt;name&gt;</text>
     <text x="937" y="474">merged state</text>
     <text x="295" y="724" text-anchor="middle">history</text>
-    <text x="442" y="728">HTTPS · home-app-https.service</text>
+    <text x="442" y="728">HTTPS · home-api-gateway.service</text>
   </g>
 </svg>

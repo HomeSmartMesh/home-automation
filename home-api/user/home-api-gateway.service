@@ -1,7 +1,7 @@
 [Unit]
-Description=Secure LAN entrance to the Home API for the Home App
-Wants=home-automation-api.service
-After=home-automation-api.service
+Description=Home API gateway, the secure LAN entrance to the Home API
+Wants=home-api.service
+After=home-api.service
 
 [Service]
 Type=simple

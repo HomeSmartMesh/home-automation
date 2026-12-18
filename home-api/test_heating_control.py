@@ -33,6 +33,8 @@ class HeatingControlTest(unittest.TestCase):
                 mode = "auto" if attribute == self.state.effective_property(room) else "off"
                 payload = {attribute: 19, "system_mode": mode}
             self.state.observe(device, payload, False)
+            if attribute not in payload:
+                return True
             if base := self.state.valve_diagnostics_topic(self.rooms[device]):
                 self.state.observe(f"{base}/{attribute}", {
                     "valueC": payload[attribute],
@@ -80,6 +82,34 @@ class HeatingControlTest(unittest.TestCase):
         self.state.clock = lambda: 100.9
         self.state.observe(topic, {"valueC": 20, "observedAtMs": 100_800, "kind": "attributeReport"}, False)
         self.assertEqual(self.state.command("test", command["requestId"])["status"], "confirmed")
+
+    def mode(self, room, action):
+        return self.control.submit("test", {"scope": "mode", "requestId": str(uuid4()), "id": room, "action": action})
+
+    def test_resume_sends_the_mode_of_each_make_and_waits_for_the_valve(self):
+        for room, mode in (("livingroom", "heat"), ("office", "auto")):
+            topic = self.state.heating_by_id[room]["topic"]
+            self.state.observe(topic, {"system_mode": "off"}, False)
+            self.assertEqual(self.mode(room, "resume"), {"results": [{"id": room, "status": "confirmed"}]})
+            self.assertEqual(self.published[-1], (topic + "/set", {"system_mode": mode}))
+            self.assertFalse(self.state.heating_paused(self.state.heating_by_id[room]))
+
+    def test_resume_is_unconfirmed_until_the_valve_reports_the_mode(self):
+        self.state.publish = lambda topic, payload: True
+        self.state.observe("lzig/living trv", {"system_mode": "off"}, False)
+        with patch.object(self.state.changed, "wait_for", side_effect=lambda predicate, timeout: predicate()) as wait:
+            self.assertEqual(self.mode("livingroom", "resume")["results"][0]["status"], "unconfirmed")
+        self.assertEqual(wait.call_args.kwargs["timeout"], 30)
+
+    def test_pause_only_ends_an_override_while_a_window_is_open(self):
+        for invalid, status in ((("office", "pause"), 409), (("office", "off"), 400), (("attic", "resume"), 404)):
+            with self.assertRaises(RequestError) as error:
+                self.mode(*invalid)
+            self.assertEqual(error.exception.status, status)
+        self.assertEqual(self.published, [])
+        self.state.observe("lzig/office window left", {"contact": False}, False)
+        self.assertEqual(self.mode("office", "pause")["results"][0]["status"], "confirmed")
+        self.assertEqual(self.published, [("lzig/office heat/set", {"system_mode": "off"})])
 
     def test_invalid_controls_do_not_contact_devices(self):
         command = {"scope": "room", "requestId": str(uuid4()), "id": "office", "valueC": 20.2}

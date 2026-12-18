@@ -11,7 +11,7 @@ check_service "nrf_mesh"
 check_service "hue"
 check_service "telegraf"
 check_service "zigbee2mqtt"
-for service in heat_cut influx_mqtt bathroom pc_power home-web home-app-https; do
+for service in heat_cut influx_mqtt bathroom pc_power home-web home-api home-api-gateway; do
     if systemctl --user is-active --quiet "$service.service"; then
         echo "$service user service is running"
     else

@@ -23,7 +23,7 @@ source_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 runtime="$HOME/.local/share/home-automation-api/runtime"
 config="$HOME/.config/home-automation-api/config.json"
 files="server.py state.py outdoor_weather.py hue_read.py lighting.py retro_light.py zigbee_health.py device_health.py radiator_health.py service_health.py heating_control.py socket_history.py room_history.py battery_monitor.py battery_changes.py battery_detection.py battery-inventory.yaml"
-unit=home-automation-api.service
+unit=home-api.service
 
 if ! "$runtime/.venv/bin/python" -c "import yaml" 2>/dev/null; then
     printf '%s\n' 'Install the pinned PyYAML wheel in the service venv before refreshing.' >&2

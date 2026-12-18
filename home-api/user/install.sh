@@ -25,9 +25,9 @@ fi
 if [ ! -e "$config/Caddyfile" ]; then
     install -m 600 "$source_dir/user/silent.Caddyfile" "$config/Caddyfile"
 fi
-install -m 644 "$source_dir/user/home-automation-api.service" \
-    "$source_dir/user/home-app-https.service" "$units/"
+install -m 644 "$source_dir/user/home-api.service" \
+    "$source_dir/user/home-api-gateway.service" "$units/"
 
 systemctl --user daemon-reload
-systemctl --user enable home-automation-api.service home-app-https.service
-systemctl --user restart home-automation-api.service home-app-https.service
+systemctl --user enable home-api.service home-api-gateway.service
+systemctl --user restart home-api.service home-api-gateway.service

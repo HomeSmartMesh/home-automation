@@ -1,5 +1,5 @@
 [Unit]
-Description=Silent Home Automation read-only API
+Description=Home API, shared state and commands for the home
 
 [Service]
 Type=simple

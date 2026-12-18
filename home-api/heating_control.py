@@ -19,6 +19,8 @@ class HeatingControl:
         except (KeyError, ValueError, TypeError, AttributeError):
             raise RequestError(400, "Expected requestId UUID") from None
         scope = body.get("scope")
+        if scope == "mode":
+            return self.submit_mode(body)
         if scope == "away":
             value = self.state.config.get("heating_away_c")
             rooms = self.state.heating_rooms
@@ -39,6 +41,45 @@ class HeatingControl:
             raise RequestError(409, "Another heating command is in progress")
         try:
             return self.apply(principal, rooms, request_id, value)
+        finally:
+            self.lock.release()
+
+    def submit_mode(self, body):
+        """Override the window pause for one room, or end that override.
+
+        Heat Cut still decides when windows pause and resume a room. It acts only when the last window
+        closes or the first one opens, so an override lasts until every window of the room has closed.
+        """
+        state = self.state
+        room = state.heating_by_id.get(body.get("id")) if isinstance(body.get("id"), str) else None
+        if room is None:
+            raise RequestError(404, "Unknown thermostat")
+        action = body.get("action")
+        if action not in ("resume", "pause"):
+            raise RequestError(400, "Expected action resume or pause")
+        if not state.config.get("allow_heating_writes") or not state.broker_connected():
+            raise RequestError(409, "Heating control is unavailable")
+        if not self.lock.acquire(blocking=False):
+            raise RequestError(409, "Another heating command is in progress")
+        try:
+            with state.changed:
+                # Pausing only ends an override. Without an open window nothing would resume the room.
+                if action == "pause" and not state.window_open(room):
+                    raise RequestError(409, "No window is open in this room")
+                wanted = state.heating_mode(room, action == "resume")
+                field = state.room_field(room, "mode")
+                # Zigbee2MQTT reports last_seen in whole seconds.
+                since = int(state.clock())
+                if not state.publish(room["topic"] + "/set", {"system_mode": wanted}):
+                    return {"results": [{"id": room["id"], "status": "unavailable"}]}
+
+                def confirmed():
+                    value, observed, _ = state.observations.get(field, (None, None, None))
+                    return value == wanted and observed is not None and observed >= since
+
+                state.changed.wait_for(lambda: confirmed() or not state.connected,
+                                       timeout=state.command_timeout(room["id"]))
+                return {"results": [{"id": room["id"], "status": "confirmed" if confirmed() else "unconfirmed"}]}
         finally:
             self.lock.release()
 

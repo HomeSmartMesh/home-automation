@@ -12,7 +12,7 @@ import time
 
 
 SERVICES = {
-    "home-automation-api.service": ("Home API", True),
+    "home-api.service": ("Home API", True),
     "zigbee2mqtt.service": ("Zigbee2MQTT", False),
     "hue.service": ("Hue automation", False),
     "mosquitto.service": ("MQTT broker", False),
@@ -22,7 +22,7 @@ SERVICES = {
     "bathroom.service": ("Bathroom automation", True),
     "pc_power.service": ("PC Power", True),
     "telemetry-policy.service": ("Telemetry policy", True),
-    "home-app-https.service": ("Home App HTTPS", True),
+    "home-api-gateway.service": ("Home API gateway", True),
     "home-web.service": ("Home Webapp", True),
     "home-3d.service": ("Home 3D", True),
 }

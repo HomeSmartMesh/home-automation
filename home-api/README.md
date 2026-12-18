@@ -15,7 +15,7 @@ python3 -m venv .venv
 .venv/bin/python smoke.py
 ```
 
-For systemd, install `server.py`, `state.py`, `lighting.py`, `hue_read.py`, `zigbee_health.py` and the heating control module and the virtual environment under `/opt/home-automation-api`. Install `config.silent.json` as `/etc/home-automation-api/config.json` and the unit as `/etc/systemd/system/home-automation-api.service`. Create the environment file if the broker needs credentials or when configuring ingress. Systemd creates the SQLite directory. Keep a database backup during updates and stop the service before copying the live SQLite database files or use SQLite's backup API.
+For systemd, install `server.py`, `state.py`, `lighting.py`, `hue_read.py`, `zigbee_health.py` and the heating control module and the virtual environment under `/opt/home-automation-api`. Install `config.silent.json` as `/etc/home-automation-api/config.json` and the unit as `/etc/systemd/system/home-api.service`. Create the environment file if the broker needs credentials or when configuring ingress. Systemd creates the SQLite directory. Keep a database backup during updates and stop the service before copying the live SQLite database files or use SQLite's backup API.
 
 | Setting | Owner and meaning |
 | --- | --- |
@@ -31,7 +31,7 @@ If a future rollout sets `HOME_API_WRITE_TOKEN`, command requests must carry `Au
 
 ## Silent LAN deployment
 
-Silent runs `home-automation-api.service` and `home-app-https.service` as systemd user services. The API remains on loopback. Caddy 2.11.9 serves `https://10.0.0.91:8443/api/home/v1/` only on the home subnet and renews its internal TLS certificate. The existing HTTP web services keep their listeners.
+Silent runs `home-api.service` and `home-api-gateway.service` as systemd user services. The API remains on loopback. Caddy 2.11.9 serves `https://10.0.0.91:8443/api/home/v1/` only on the home subnet and renews its internal TLS certificate. The existing HTTP web services keep their listeners.
 
 Verify the Caddy Linux binary against the [official release checksums](https://github.com/caddyserver/caddy/releases/tag/v2.11.9). Download the pinned dependency wheels from `requirements.txt`, then run `sh user/install.sh /path/to/verified/caddy /path/to/wheels` with the Silent user's systemd manager available. Existing live configuration and CA storage are preserved on reruns. The API defaults to read-only. Plan IP changes with the router's DHCP reservation.
 
@@ -84,9 +84,15 @@ When zigbee_base_topic is configured, Silent periodically requests Zigbee2MQTT's
 
 GET /api/home/v1/state includes controls and presets for each configured room and the heatingAway target. Silent's Away target is 12 °C. Both settings and device topics are in config.silent.json.
 
-POST /api/home/v1/heating/commands accepts a requestId UUID and either scope room with an id and valueC, or scope away. The server validates each room and uses the configured Away target for the house command. The new route uses half-degree increments within the commissioned 5–27 °C range. It returns a result for each requested room and uses the existing SQLite command records for deduplication and confirmation.
+POST /api/home/v1/heating/commands accepts a requestId UUID and either scope room with an id and valueC, or scope away. The server validates each room and uses the configured Away target for the house command. The new route uses half-degree increments within the commissioned 5–27 °C range. A target can also be set while an open window pauses the valve. The pause stays, and the valve uses the new target when it resumes. The route returns a result for each requested room and uses the existing SQLite command records for deduplication and confirmation.
 
 Stale thermostats receive a read request before any write. The four Eurotronic rooms write the current setpoint and the Living Room's Shelly valve writes the occupied setpoint. The API blocks those writes when the valve reports Off. The `heat_cut.service` owns the window interlock and system mode. Bathroom participates in Away and has manual controls, with no room presets. A room that cannot provide a live target is reported as unavailable. Unconfirmed commands are never replayed automatically.
+
+### Window override
+
+Heat Cut pauses a valve when the first window of its room opens and resumes it when the last one closes. `{"scope":"mode","requestId":"<UUID>","id":"office","action":"resume"}` on the same route heats the room anyway. `"action":"pause"` ends that override and is accepted only while a window is open. The API sends the mode Heat Cut uses for that make of valve and waits for the valve to report it. Heat Cut keeps its own state, so an override lasts until every window of the room has closed, and the next opening pauses the room again. If Heat Cut restarts with a window open, it pauses the room at that window's next report.
+
+Each entry of `heatingRooms` has `paused`, which is the valve's reported mode, and `resumeTargetC`, the target it will use. A paused Eurotronic valve reports 5 °C as its target, so clients should show `resumeTargetC`. Each contact in `roomApertures` has `openedAt` when its opening was observed, and `silent` when it has not reported for 3 hours.
 
 Run sh user/update-lighting.sh --enable-heating to update an existing user deployment and enable the dedicated heating route. Use --disable-heating to turn it off. Either flag preserves the existing lighting and legacy write settings. Fresh deployments default to controls off. The optional bearer gate applies to this route as well.
 

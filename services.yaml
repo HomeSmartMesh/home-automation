@@ -5,11 +5,13 @@ used:
     - hue : hue light control
     - zigbee2mqtt: 
     - pc_power: 
+    - home-api: shared heating, lighting and sensor state and commands over HTTP and SSE
+    - home-api-gateway: the secure LAN entrance to home-api
+    - home-web: heating and switches in the browser
     - influxdb: 
     - mosquitto: eclipse-mosquitto
 
 planned:
-    - home-automation-api: shared light and heating HTTP API and SSE
     - https_ingress: same-origin routing to Astro and the shared API
 
 not_used:

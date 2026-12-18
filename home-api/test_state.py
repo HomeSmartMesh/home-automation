@@ -63,9 +63,12 @@ class SharedStateTest(unittest.TestCase):
         self.observe_valve("livingroom", "occupied_heating_setpoint", 21, 100_000)
         self.assertEqual(self.state.command("user", command["requestId"])["status"], "confirmed")
         self.state.observe(self.config["heating"]["topic"], {"system_mode": "off"}, False)
-        self.assertFalse(self.state.snapshot()["heating"]["writable"])
-        with self.assertRaises(RequestError):
-            self.state.submit("user", {"requestId": str(uuid4()), "entityId": "livingroom", "value": 20})
+        # An open window pauses the valve. Its target can still be changed.
+        self.assertTrue(self.state.snapshot()["heatingRooms"][0]["paused"])
+        self.assertTrue(self.state.snapshot()["heating"]["writable"])
+        paused = {"requestId": str(uuid4()), "entityId": "livingroom", "value": 20}
+        self.assertEqual(self.state.submit("user", paused)["status"], "pending")
+        self.assertEqual(self.published[-1], ("lzig/living trv/set", {"occupied_heating_setpoint": 20}))
         self.assertEqual(self.state.snapshot()["heating"]["temperatureC"]["value"], 18.5)
 
     def test_shelly_target_is_requested_on_connect_and_has_its_own_timeout(self):
@@ -267,9 +270,45 @@ class SharedStateTest(unittest.TestCase):
         self.assertEqual(self.state.command("user", command["requestId"])["status"], "confirmed")
         self.state.observe(office["topic"], {"system_mode": "off"}, False)
         command = {"requestId": str(uuid4()), "entityId": "office", "value": 21}
-        with self.assertRaises(RequestError):
-            self.state.submit("user", command, dedicated_heating=True)
-        self.assertEqual(len(self.published), 1)
+        self.assertEqual(self.state.submit("user", command, dedicated_heating=True)["status"], "pending")
+        self.assertEqual(self.published[-1], (office["topic"] + "/set", {"current_heating_setpoint": 21}))
+
+    def test_a_paused_eurotronic_valve_shows_the_target_it_will_resume_at(self):
+        def office():
+            return next(room for room in self.state.snapshot()["heatingRooms"] if room["id"] == "office")
+
+        self.observe_valve("office", "current_heating_setpoint", 18, 99_000)
+        self.assertFalse(office()["paused"])
+        self.state.observe("lzig/office heat", {"system_mode": "off"}, False)
+        self.observe_valve("office", "current_heating_setpoint", 5, 99_500)
+        self.assertEqual((office()["paused"], office()["targetC"]["value"], office()["resumeTargetC"]), (True, 5, 18))
+        self.observe_valve("office", "current_heating_setpoint", 17, 100_000)
+        self.assertEqual(office()["resumeTargetC"], 17)
+        self.state = self.start()
+        self.observe_valve("office", "current_heating_setpoint", 5, 100_000)
+        self.assertEqual(office()["resumeTargetC"], 17)
+
+    def test_contacts_report_when_they_opened_and_whether_they_went_silent(self):
+        def door():
+            rooms = {room["id"]: room["contacts"] for room in self.state.snapshot()["roomApertures"]}
+            return next(contact for contact in rooms["livingroom"] if contact["name"] == "balcony door")
+
+        self.assertEqual((door()["openedAt"], door()["silent"]), (None, True))
+        self.state.observe("lzig/balcony door", {"contact": False}, False)
+        self.assertEqual((door()["openedAt"], door()["silent"]), (None, False), "the opening itself was not seen")
+        self.now += 10
+        self.state.observe("lzig/balcony door", {"contact": True}, False)
+        self.now += 10
+        self.state.observe("lzig/balcony door", {"contact": False}, False)
+        self.now += 3600
+        self.state.observe("lzig/balcony door", {"contact": False}, False)
+        self.assertEqual(door()["openedAt"], 120)
+        self.state = self.start()
+        self.assertEqual(door()["openedAt"], 120)
+        self.now += 3 * 3600 + 1
+        self.assertTrue(door()["silent"])
+        self.state.observe("lzig/balcony door", {"contact": True}, False)
+        self.assertEqual((door()["openedAt"], door()["silent"]), (None, False))
 
     def test_valve_demand_uses_its_own_report_and_distinguishes_zero_from_missing(self):
         room = self.config["heating"]

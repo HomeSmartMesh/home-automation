@@ -6,6 +6,12 @@ import time
 from datetime import datetime
 from uuid import UUID
 
+from device_health import CONTACT_GRACE_SECONDS
+
+
+# A paused Eurotronic valve reports this in place of the target it will resume at.
+PAUSED_TARGET_C = 5
+
 
 class RequestError(Exception):
     def __init__(self, status, message):
@@ -190,6 +196,31 @@ class HomeState:
         mode, _, _ = self.observations.get(self.room_field(room, "mode"), (None, None, None))
         return self.setpoint_property(room) == self.effective_property(room) and mode == "off"
 
+    def heating_mode(self, room, heating):
+        """The system_mode that regulates or pauses this make of valve. Heat Cut sends the same ones."""
+        if not heating:
+            return "off"
+        return "heat" if room.get("valve") == "shelly" else "auto"
+
+    def resume_target(self, room):
+        """The target a paused valve returns to, which a Eurotronic valve hides while paused."""
+        target = self.observations.get(self.heating_target_field(room), (None,))[0]
+        if target is None or target > PAUSED_TARGET_C:
+            return target
+        return self.observations.get(f"resume:{room['id']}", (None,))[0]
+
+    def contact_snapshot(self, contact):
+        closed = self.reading(f"contact:{contact}", math.inf)
+        seen = closed["observedAt"]
+        opened = self.observations.get(f"opened:{contact}", (None, None))[1]
+        return {"name": contact, "closed": closed,
+                "openedAt": opened if closed["value"] is False else None,
+                "silent": seen is None or self.clock() - seen > CONTACT_GRACE_SECONDS}
+
+    def window_open(self, room):
+        return any(self.observations.get(f"contact:{contact}", (None,))[0] is False
+                   for contact in self.aperture_rooms.get(room["id"], []))
+
     def heating_limits(self, room, dedicated):
         minimum = room.get("min_c", self.heating["min_c"])
         maximum = room.get("max_c", self.heating["max_c"])
@@ -266,7 +297,13 @@ class HomeState:
                     continue
                 else:
                     value = float(value)
-                changed |= self.observe_field(field, value, message.get("last_seen"), retained)
+                opening = (key == "contact" and value is False
+                           and self.observations.get(field, (None,))[0] is True)
+                observed = self.observe_field(field, value, message.get("last_seen"), retained)
+                if opening and observed:
+                    self.observe_field(field.replace("contact:", "opened:", 1), True,
+                                       message.get("last_seen"), retained)
+                changed |= observed
             if changed:
                 self.notify()
 
@@ -281,6 +318,9 @@ class HomeState:
         changed = False
         for field in fields:
             changed |= self.observe_field(field, float(value), None, retained, exact_time=millis / 1000)
+            room = self.heating_by_id.get(self.command_entities.get(field))
+            if room is not None and value > PAUSED_TARGET_C:
+                self.observe_field(f"resume:{room['id']}", float(value), None, retained, exact_time=millis / 1000)
         if changed:
             self.notify()
 
@@ -393,10 +433,11 @@ class HomeState:
                 minimum, maximum, step = self.heating_limits(room, dedicated=True)
                 heating_rooms.append({
                     **self.room_snapshot(room),
+                    "paused": self.heating_paused(room),
+                    "resumeTargetC": self.resume_target(room),
                     "control": {"minC": minimum, "maxC": maximum, "stepC": step,
                                 "presets": room.get("presets", []),
-                                "writable": (heating_enabled and room["id"] not in active
-                                             and not self.heating_paused(room))},
+                                "writable": heating_enabled and room["id"] not in active},
                 })
             primary = heating_rooms[0]
             latest = {}
@@ -435,10 +476,7 @@ class HomeState:
                     for room in self.climate_rooms
                 ],
                 "roomApertures": [
-                    {"id": room, "contacts": [
-                        {"name": contact, "closed": self.reading(f"contact:{contact}", math.inf)}
-                        for contact in contacts
-                    ]}
+                    {"id": room, "contacts": [self.contact_snapshot(contact) for contact in contacts]}
                     for room, contacts in self.aperture_rooms.items()
                 ],
                 "outdoorWeather": self.outdoor_weather,
@@ -449,7 +487,7 @@ class HomeState:
                     "minC": self.heating["min_c"], "maxC": self.heating["max_c"],
                     "stepC": self.heating["step_c"],
                     "writable": (writes and primary["targetC"]["fresh"] and primary["temperatureC"]["fresh"]
-                                 and self.heating["id"] not in active and not self.heating_paused(self.heating))
+                                 and self.heating["id"] not in active)
                 }
             }
 
@@ -513,8 +551,7 @@ class HomeState:
                 active = self.db.execute(
                     "SELECT 1 FROM commands WHERE entity=? AND status='pending'", (entity_id,),
                 ).fetchone()
-                writable = (self.config.get("allow_heating_writes") and reading["fresh"] and not active
-                            and not self.heating_paused(entity))
+                writable = self.config.get("allow_heating_writes") and reading["fresh"] and not active
             else:
                 snapshot = self.snapshot()[kind]
                 reading = snapshot[field]

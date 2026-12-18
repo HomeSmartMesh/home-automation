@@ -12,8 +12,8 @@ RASPI_USER_SERVICES=(
     bathroom
     pc_power
     home-web
-    home-app-https
-    home-automation-api
+    home-api-gateway
+    home-api
 )
 RASPI_SYSTEMD_SERVICES=(
     hue
