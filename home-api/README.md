@@ -80,6 +80,16 @@ Fresh installations default to read-only. For the existing Silent user deploymen
 
 When zigbee_base_topic is configured, Silent periodically requests Zigbee2MQTT's coordinator health check and reports the result in zigbee2mqttHealthy. A successful response must match the current transaction. The MQTT broker has its own independent status.
 
+### Zigbee joining
+
+`POST /api/home/v1/device-health/join` with `{"router": "<ieee>", "id": "<ieee>"}` opens joining for 180 seconds through one router or the coordinator. `id` is optional and names the device that is expected. The bridge closes the window itself, so it ends even if the API stops. Repeating the request returns the running session without extending it, and a different request gets 409 while joining is open. Joining closes early once the expected device has been interviewed. `POST /api/home/v1/device-health/join/close` with `{}` closes any open window, including one opened elsewhere.
+
+The `join` object in `GET /api/home/v1/device-health` has `open` and `endsAt` from the retained bridge info, `waiting` while something can still change, and the latest `session` with the devices that joined. A device other than the expected one has `expected: false`. Sessions are kept in memory only.
+
+### Window warnings
+
+`GET /api/home/v1/warnings` lists sharp temperature drops at a window that no contact reported open, over the last seven days. A drop is 1.0 °C within 10 minutes on the room's window-side sensor. `contacts` is `closed`, or `silent` when a contact had no report for three hours. The list is recomputed from InfluxDB and nothing is saved. It never writes to a valve. Rooms and the outdoor reference are `window_temperature_sensors` and `outdoor_temperature_topic` in config.silent.json.
+
 ## Heating controls
 
 GET /api/home/v1/state includes controls and presets for each configured room and the heatingAway target. Silent's Away target is 12 °C. Both settings and device topics are in config.silent.json.

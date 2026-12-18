@@ -87,8 +87,10 @@ All Zigbee topics use the base topic `lzig`.
 | `device_health.py` | `lzig/bridge/devices`, `lzig/telemetry/observation`, network map responses, Zigbee2MQTT `state.json` (link quality), and the `zigbee2mqtt.service` journal (contact frames and a 24 h seed of field times after a restart) | Health snapshot, field ages and contracts, parent scan, interview and configure requests. Persists `zigbee-parents.json` and `zigbee-fields.json`. |
 | `heating_control.py`, `radiator_health.py` | `lzig/valve-diagnostics/…`, `lzig/bridge/event`, `/set` | Heating controls and valve recovery |
 | `zigbee_health.py` | `lzig/bridge/response/health_check` | Coordinator and bridge health |
+| `zigbee_join.py` | `lzig/bridge/info`, `lzig/bridge/event`, `lzig/bridge/response/permit_join` | Bounded join window through one router, and the devices that joined |
 | `battery_monitor.py`, `battery_detection.py` | Battery topics and InfluxDB history | Batteries screen |
 | `socket_history.py`, `room_history.py` | InfluxDB | History charts |
+| `window_drops.py` | InfluxDB window-side temperature and contacts | Window warnings, recomputed on request |
 
 Health field contracts come from `health_field_contracts` and `socket_reporting_profiles` in [telemetry-policy.yaml](telemetry-policy.yaml).
 

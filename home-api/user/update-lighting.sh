@@ -22,7 +22,7 @@ fi
 source_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 runtime="$HOME/.local/share/home-automation-api/runtime"
 config="$HOME/.config/home-automation-api/config.json"
-files="server.py state.py outdoor_weather.py hue_read.py lighting.py retro_light.py zigbee_health.py device_health.py radiator_health.py service_health.py heating_control.py socket_history.py room_history.py battery_monitor.py battery_changes.py battery_detection.py battery-inventory.yaml"
+files="server.py state.py outdoor_weather.py hue_read.py lighting.py retro_light.py zigbee_health.py zigbee_join.py window_drops.py device_health.py radiator_health.py service_health.py heating_control.py socket_history.py room_history.py battery_monitor.py battery_changes.py battery_detection.py battery-inventory.yaml"
 unit=home-api.service
 
 if ! "$runtime/.venv/bin/python" -c "import yaml" 2>/dev/null; then
@@ -92,6 +92,8 @@ if config["heating_target_source"] == "eurotronic_display":
         room.pop("valve_diagnostics_topic", None)
 config["valve_recovery_rooms"] = template.get("valve_recovery_rooms", {})
 config["radiator_health_rooms"] = template.get("radiator_health_rooms", {})
+for key in ("window_temperature_sensors", "outdoor_temperature_topic"):
+    config[key] = template[key]
 for key in ("topic", "valve", "command_timeout_seconds", "fresh_seconds", "presets", "control_step_c"):
     config["heating"][key] = template["heating"][key]
 for key, value in zip(("allow_lighting_writes", "allow_heating_writes"), sys.argv[3:]):

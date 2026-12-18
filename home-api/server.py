@@ -25,7 +25,9 @@ from socket_history import HISTORY_PERIODS, SocketHistory
 from room_history import RoomHistory
 from service_health import ServiceHealth
 from state import HomeState, RequestError
+from window_drops import WindowDrops
 from zigbee_health import ZigbeeHealth
+from zigbee_join import ZigbeeJoin
 
 
 PREFIX = "/api/home/v1"
@@ -108,7 +110,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(200, state.snapshot(principal))
             elif method == "GET" and path == PREFIX + "/device-health":
                 snapshot = self.server.device_health.snapshot(state.broker_connected(), state.zigbee_healthy)
+                snapshot["join"] = self.server.zigbee_join.snapshot()
                 self.json_response(200, self.server.radiators.attach(snapshot))
+            elif method == "GET" and path == PREFIX + "/warnings":
+                self.json_response(200, self.server.window_drops.snapshot())
             elif method == "GET" and path == PREFIX + "/services":
                 if self.server.service_health is None:
                     raise RequestError(404, "Service diagnostics are disabled")
@@ -149,7 +154,8 @@ class Handler(BaseHTTPRequestHandler):
                 PREFIX + "/commands", PREFIX + "/lighting/commands", PREFIX + "/heating/commands",
                 PREFIX + "/heating/recovery", PREFIX + "/sockets/commands", PREFIX + "/batteries/changes",
                 PREFIX + "/device-health/scan", PREFIX + "/device-health/interview",
-                PREFIX + "/device-health/configure",
+                PREFIX + "/device-health/configure", PREFIX + "/device-health/join",
+                PREFIX + "/device-health/join/close",
             ):
                 self.authorize_write()
                 if self.headers.get_content_type() != "application/json":
@@ -215,6 +221,28 @@ class Handler(BaseHTTPRequestHandler):
                     if status != "running":
                         raise RequestError(503, "Could not start the reconfiguration")
                     self.json_response(200, {"status": status})
+                elif path == PREFIX + "/device-health/join":
+                    if (not isinstance(body, dict) or not {"router"} <= set(body) <= {"router", "id"}
+                            or not all(isinstance(value, str) and value.startswith("0x") for value in body.values())):
+                        raise RequestError(400, "Expected a router id and an optional device id")
+                    if not state.broker_connected() or state.zigbee_healthy is not True:
+                        raise RequestError(503, "Zigbee is unavailable")
+                    status = self.server.zigbee_join.start(body["router"], body.get("id"),
+                                                           *self.server.device_health.join_candidates())
+                    if status == "busy":
+                        raise RequestError(409, "Joining is already open")
+                    if status in ("unknown_router", "unknown_device"):
+                        raise RequestError(404, "Router or device is not known")
+                    if status != "running":
+                        raise RequestError(503, "Could not open joining")
+                    self.json_response(200, {"status": status})
+                elif path == PREFIX + "/device-health/join/close":
+                    if body != {}:
+                        raise RequestError(400, "Expected an empty close request")
+                    # Closing is allowed even when the bridge health check is failing.
+                    if not state.broker_connected() or self.server.zigbee_join.stop() != "closing":
+                        raise RequestError(503, "Could not close joining")
+                    self.json_response(200, {"status": "closing"})
                 else:
                     result = state.submit(principal, body)
                     self.json_response(202 if result["status"] == "pending" else 200, result)
@@ -287,8 +315,8 @@ def main():
         config.get("socket_monitors", ()), policy=telemetry_policy,
         state_path=Path(cache_path) if cache_path else None,
         fields_path=args.database.with_name("zigbee-fields.json"),
-        contacts_path=args.database.with_name("zigbee-contacts.json"),
     )
+    zigbee_join = ZigbeeJoin(zigbee_base, publish)
     heating = HeatingControl(state)
     radiators = RadiatorHealth(zigbee_base, config.get("radiator_health_rooms", {}), heating, device_health)
     recovery = ValveRecovery(zigbee_base, config.get("valve_recovery_rooms", {}) if zigbee else {}, heating)
@@ -313,7 +341,8 @@ def main():
             if zigbee:
                 topics.extend((zigbee.response_topic, device_health.registry_topic, device_health.map_topic,
                                device_health.interview_topic, device_health.observation_topic,
-                               device_health.configure_topic))
+                               device_health.configure_topic, zigbee_join.response_topic,
+                               zigbee_join.event_topic, zigbee_join.info_topic))
             if radiators.rooms:
                 topics.extend((radiators.event_topic, radiators.command_topic))
             if recovery.rooms:
@@ -337,6 +366,7 @@ def main():
         if retro:
             retro.broker_status(False)
         device_health.disconnect()
+        zigbee_join.disconnect()
 
     def on_message(client, userdata, message):
         try:
@@ -355,6 +385,14 @@ def main():
         elif message.topic == device_health.interview_topic:
             if not message.retain:
                 device_health.observe_interview(data)
+        elif message.topic == zigbee_join.info_topic:
+            zigbee_join.observe_info(data)
+        elif message.topic == zigbee_join.response_topic:
+            if not message.retain:
+                zigbee_join.observe_response(data)
+        elif message.topic == zigbee_join.event_topic:
+            if not message.retain:
+                zigbee_join.observe_event(data)
         elif message.topic == device_health.observation_topic:
             if not message.retain:
                 device_health.observe_fields(data)
@@ -390,6 +428,7 @@ def main():
         server.service_health = service_health
         server.batteries = batteries
         server.device_health = device_health
+        server.zigbee_join = zigbee_join
         server.publish_mqtt = publish
         server.battery_changes = battery_changes
         server.battery_hue = hue
@@ -397,6 +436,10 @@ def main():
         server.valve_recovery = recovery
         server.radiators = radiators
         server.room_history = RoomHistory(state, config.get("socket_history"), influx_token)
+        server.window_drops = WindowDrops(
+            config.get("window_temperature_sensors"), state.aperture_rooms,
+            {room["id"]: room["name"] for room in state.heating_by_id.values()},
+            config.get("outdoor_temperature_topic"), config.get("socket_history"), influx_token)
         server.socket_history = SocketHistory(state.socket_monitors, config.get("socket_history"),
                                               influx_token)
         server.origin = os.environ.get("HOME_API_ORIGIN")

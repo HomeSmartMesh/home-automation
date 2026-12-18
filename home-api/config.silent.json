@@ -349,6 +349,11 @@
     "kitchen": {"valve": "0x00158d0001922ce9"},
     "bathroom": {"valve": "0x00158d0001922d10"}
   },
+  "window_temperature_sensors": {
+    "bedroom": "lzig/bedroom window weather",
+    "office": "lzig/office window weather"
+  },
+  "outdoor_temperature_topic": "lzig/balcony weather",
   "valve_recovery_rooms": {
     "bedroom": "bedroom heat",
     "kitchen": "kitchen heat",
