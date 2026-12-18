@@ -4,11 +4,14 @@ const ShellyValveDelivery = require("./shelly_valve_delivery.js");
 
 function setup(t, model = "SBTR-001AEU") {
     t.mock.timers.enable({ apis: ["setInterval", "Date"] });
-    const sent = [], warnings = [];
+    const sent = [], warnings = [], blinks = [];
+    const valve = { awake: true };
     let receive, report;
     const meta = {};
     const records = meta.shelly_trv_heating_setpoints_v4 = {};
-    const device = { ieeeAddr: "0x1", definition: { model }, zh: { meta } };
+    const device = { ieeeAddr: "0x1", definition: { model }, zh: { meta, getEndpoint: () => ({
+        command: async (...args) => { blinks.push(args); if (!valve.awake) throw new Error("Data confirm error"); },
+    }) } };
     const bus = {
         onMQTTMessage(owner, callback) { receive = callback; },
         onDeviceMessage(owner, callback) { report = callback; },
@@ -21,13 +24,13 @@ function setup(t, model = "SBTR-001AEU") {
         { get: () => ({ mqtt: { base_topic: "lzig" } }) }, { warning: (text) => warnings.push(text) });
     extension.start();
     t.after(() => extension.stop());
-    return { extension, sent, warnings, records, tick: (ms = 3_000) => t.mock.timers.tick(ms),
+    return { extension, sent, warnings, records, blinks, valve, tick: (ms = 3_000) => t.mock.timers.tick(ms),
              get: (body) => receive({ topic: "lzig/living trv/get", message: JSON.stringify(body) }),
              report: (data) => report({ device, type: "readResponse", cluster: "hvacThermostat", data }),
              set: (body, name = "living trv") => receive({ topic: `lzig/${name}/set`, message: JSON.stringify(body) }) };
 }
 
-test("resends a failed write, reads back a sent one and stops once confirmed", (t) => {
+test("resends a failed write, reads back a sent one and stops once confirmed", async (t) => {
     const { extension, sent, records, tick, set } = setup(t);
     set({ system_mode: "off" });
     records.system_mode = { status: "pending", deliveryStatus: "pending" };
@@ -40,9 +43,63 @@ test("resends a failed write, reads back a sent one and stops once confirmed", (
     tick();
     assert.deepEqual(sent.pop(), ["lzig/living trv/get", { system_mode: "" }]);
     records.system_mode.status = "confirmed";
+    tick();
+    await settle();
     tick(9_000);
     assert.deepEqual(sent, []);
     assert.equal(extension.timer, undefined);
+});
+
+const settle = () => new Promise(setImmediate);
+
+test("blinks for 5 seconds once each mode change is confirmed, not for a target", async (t) => {
+    const { extension, blinks, records, tick, set } = setup(t);
+    for (const mode of ["off", "heat"]) {
+        blinks.length = 0;
+        set({ system_mode: mode });
+        records.system_mode = { status: "sent", deliveryStatus: "sent" };
+        tick();
+        assert.deepEqual(blinks, []);
+        records.system_mode.status = "confirmed";
+        tick();
+        assert.deepEqual(blinks, [["genIdentify", "identify", { identifytime: 5 }]]);
+        await settle();
+        tick(9_000);
+        assert.equal(blinks.length, 1);
+        assert.equal(extension.timer, undefined);
+    }
+    set({ occupied_heating_setpoint: 20 });
+    records.occupied_heating_setpoint = { status: "confirmed" };
+    tick(9_000);
+    assert.equal(blinks.length, 1);
+});
+
+test("repeats a blink while the valve sleeps, then drops it", async (t) => {
+    const { extension, blinks, valve, records, tick, set } = setup(t);
+    valve.awake = false;
+    set({ system_mode: "off" });
+    records.system_mode = { status: "confirmed" };
+    tick();
+    tick();
+    assert.equal(blinks.length, 1, "one attempt at a time");
+    for (let i = 0; i < 20; i++) { await settle(); tick(); }
+    assert.ok(blinks.length > 5 && blinks.length <= 10);
+    assert.equal(extension.waiting.size, 0);
+    assert.equal(extension.timer, undefined);
+});
+
+test("a newer mode command cancels a blink still waiting", async (t) => {
+    const { extension, blinks, valve, records, tick, set } = setup(t);
+    valve.awake = false;
+    set({ system_mode: "off" });
+    records.system_mode = { status: "confirmed" };
+    tick();
+    await settle();
+    set({ system_mode: "heat" });
+    records.system_mode = { status: "pending", deliveryStatus: "pending" };
+    tick();
+    assert.equal(blinks.length, 1);
+    assert.deepEqual([...extension.waiting.keys()], ["0x1/system_mode"]);
 });
 
 test("a window closing again replaces the waiting off command", (t) => {

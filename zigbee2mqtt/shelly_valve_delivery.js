@@ -4,11 +4,17 @@
 // 3 s, so a single write is usually lost. The converter keeps the command, but only resends it when
 // the valve reports by itself, which can take many minutes. This extension keeps a frame waiting
 // until the valve confirms the value, and repeats a read until the valve answers. Senders publish once.
+//
+// Once the valve confirms a new mode, its display blinks, so that someone who opened or closed a window
+// sees that heating paused or resumed. The display is otherwise dark.
 const MODEL = "SBTR-001AEU";
 const RECORDS = "shelly_trv_heating_setpoints_v4";
 const KEYS = { system_mode: "systemMode", occupied_heating_setpoint: "occupiedHeatingSetpoint" };
 const INTERVAL_MS = 3_000;
 const GIVE_UP_MS = 120_000;
+const BLINK_SECONDS = 5;
+// A blink that comes much later than the change it confirms would only confuse.
+const BLINK_GIVE_UP_MS = 30_000;
 
 module.exports = class ShellyValveDelivery {
     constructor(zigbee, mqtt, state, publishEntityState, eventBus, enableDisableExtension, restartCallback, addExtension, settings, logger) {
@@ -48,6 +54,7 @@ module.exports = class ShellyValveDelivery {
             const id = `${device.ieeeAddr}/${key}`;
             // A waiting command already ends with a read.
             if (body?.[key] === undefined || (read && this.waiting.has(id))) continue;
+            if (key === "system_mode" && !read) this.waiting.delete(`${device.ieeeAddr}/blink`);
             // A newer command for the same setting replaces the one still waiting.
             this.waiting.set(id, { topic: base + name, name, key, read, value: body[key], since: Date.now() });
         }
@@ -65,9 +72,17 @@ module.exports = class ShellyValveDelivery {
     tick() {
         const served = new Set();
         for (const [id, item] of this.waiting) {
+            if (item.blink) {
+                this.blink(id, item);
+                continue;
+            }
             const record = this.zigbee.resolveEntity(item.name)?.zh.meta[RECORDS]?.[item.key];
             if (!item.read && (!record || record.status === "confirmed")) {
                 this.waiting.delete(id);
+                if (record && item.key === "system_mode") {
+                    // Added while iterating, so the first attempt goes out now, while the valve is still awake.
+                    this.waiting.set(id.replace("/system_mode", "/blink"), { blink: true, name: item.name, since: Date.now() });
+                }
             } else if (Date.now() - item.since >= GIVE_UP_MS) {
                 this.logger.warning(`Shelly valve delivery: '${item.name}' did not ${item.read ? `answer a read of ${item.key}` : `confirm ${item.key}=${item.value}`}`);
                 this.waiting.delete(id);
@@ -81,6 +96,24 @@ module.exports = class ShellyValveDelivery {
             }
         }
         if (!this.waiting.size) this.rest();
+    }
+
+    blink(id, item) {
+        if (item.busy) return;
+        if (Date.now() - item.since >= BLINK_GIVE_UP_MS) {
+            this.waiting.delete(id);
+            return;
+        }
+        const endpoint = this.zigbee.resolveEntity(item.name)?.zh.getEndpoint(1);
+        if (!endpoint) return;
+        item.busy = true;
+        endpoint.command("genIdentify", "identify", { identifytime: BLINK_SECONDS }).then(
+            () => {
+                if (this.waiting.get(id) === item) this.waiting.delete(id);
+            },
+            // The valve was asleep. The next tick tries again.
+            () => { item.busy = false; },
+        );
     }
 
     rest() {
