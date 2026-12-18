@@ -14,11 +14,11 @@ test -d "$extensions"
 
 candidate=$(mktemp -d "$runtime/releases/telemetry.XXXXXXXX")
 cp -a "$previous/." "$candidate/"
-install -m 0600 "$repo/py/influx/influx_client.py" "$repo/py/influx/telemetry_storage.py" "$candidate/py/influx/"
+install -m 0600 "$repo/py/influx/influx_client.py" "$repo/py/influx/telemetry_storage.py" "$repo/py/influx/field_types.py" "$candidate/py/influx/"
 install -m 0600 "$repo/telemetry-policy.yaml" "$repo/devices.yaml" "$candidate/"
 install -m 0600 "$repo/py/influx/config_silent.json" "$candidate/py/influx/"
 test -r "$candidate/py/influx/.env"
-"$python" -m py_compile "$candidate/py/influx/influx_client.py" "$candidate/py/influx/telemetry_storage.py"
+"$python" -m py_compile "$candidate/py/influx/influx_client.py" "$candidate/py/influx/telemetry_storage.py" "$candidate/py/influx/field_types.py"
 if [ -e "$extensions/$observer" ]; then
     cp -p "$extensions/$observer" "$candidate/observer.before.js"
 fi

@@ -138,46 +138,68 @@ models:
   - hallway tag
 zigbee_energy_fields:
   Fridge freezer sense: total_energy
-allowed_fields:
-  alive: int
-  battery:  int
-  breath_voc: float
-  co2: float
-  co2_eq: float
-  current:  float
-  conductivity: int
-  contact: bool
-  current_heating_setpoint:  float
-  energy: float
-  formaldehyd: int
-  gas0: float
-  humidity: float
-  iaq: float
-  iaq_accuracy: float
-  light:    float
-  light_red:  float
-  light_green:  float
-  light_blue:   float
-  light_ir: float
-  linkquality: int
-  moisture: int
-  occupied_heating_setpoint: float
-  pm1: float
-  pm10: float
-  pm25: float
-  power:  float
-  pressure: float
-  temperature: float
-  local_temperature: float
-  voc: int
-  voltage:  float
-  pi_heating_demand : int
-  rssi:  int
-  runin: bool
-  stabilization: bool
-  state: boolstring
-  unoccupied_heating_setpoint: float
-  illuminance_lux: float
+# Every field written to InfluxDB and its type. Numbers are always float: a field's type is fixed
+# by the first value in each weekly shard, and other types are then rejected. A field that is not
+# listed here is not stored. py/influx/field_types.py enforces this table.
+influx_fields:
+  # Accepted from device payloads.
+  payload:
+    alive: float
+    battery: float
+    breath_voc: float
+    co2: float
+    co2_eq: float
+    current: float
+    conductivity: float
+    contact: bool
+    current_heating_setpoint: float
+    energy: float
+    formaldehyd: float
+    gas0: float
+    humidity: float
+    iaq: float
+    iaq_accuracy: float
+    light: float
+    light_red: float
+    light_green: float
+    light_blue: float
+    light_ir: float
+    linkquality: float
+    moisture: float
+    occupied_heating_setpoint: float
+    pm1: float
+    pm10: float
+    pm25: float
+    power: float
+    pressure: float
+    temperature: float
+    local_temperature: float
+    voc: float
+    voltage: float
+    pi_heating_demand: float
+    rssi: float
+    runin: bool
+    stabilization: bool
+    unoccupied_heating_setpoint: float
+    illuminance_lux: float
+  # Written only by the collector's own event and history code.
+  events:
+    action: string
+    ambient: float
+    energy_after: float
+    energy_before: float
+    error_status: float
+    percentage: float
+    relay_on: bool
+    requested_current_heating_setpoint: float
+    requested_mode: string
+    requested_occupied_heating_setpoint: float
+    requested_trv_mode: float
+    requested_valve_position: float
+    requested_window_override: bool
+    trv_mode: float
+    valve_position: float
+    window_override: bool
 range:
   pm25:
     min: 0

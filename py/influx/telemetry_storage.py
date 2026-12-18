@@ -12,11 +12,11 @@ from influxdb_client import Point, WritePrecision
 LOG = logging.getLogger(__name__)
 SHELLY_VALVE = "SBTR-001AEU"
 VALVE_MODELS = ("SPZB0001", SHELLY_VALVE)
-TEMPERATURES = ("current_heating_setpoint", "occupied_heating_setpoint", "local_temperature")
 
 
 class TelemetryStorage:
-    def __init__(self, policy, write, add_tags):
+    def __init__(self, policy, write, add_tags, types):
+        self.types = types
         self.policy = policy
         self.write = write
         self.add_tags = add_tags
@@ -39,7 +39,7 @@ class TelemetryStorage:
         point = Point(measurement).time(stamp, WritePrecision.NS)
         for key, value in item["tags"].items():
             point.tag(key, value)
-        for key, value in fields.items():
+        for key, value in self.types.apply(fields).items():
             point.field(key, value)
         return point
 
@@ -114,12 +114,6 @@ class TelemetryStorage:
         if packet.get("model") in VALVE_MODELS and packet["source"] in ("attributeReport", "readResponse"):
             keys = self.policy["event_storage"]["heating_observations"]["fields"]
             values = {key: fields[key] for key in keys if type(fields.get(key)) in (bool, int, float)}
-            # JSON drops the decimals of a whole degree, and Influx rejects a field that changes type
-            # within a weekly shard. Separate points keep such a rejection from losing the other fields.
-            for key in TEMPERATURES:
-                if key in values:
-                    events.append(self.point("heating_observation", "lzig", name, {key: float(values.pop(key))},
-                                             stamp, {"source": packet["source"]}))
             if "error_status" in fields and self.changed((ieee, "error_status"), fields["error_status"]):
                 values["error_status"] = fields["error_status"]
             if values:

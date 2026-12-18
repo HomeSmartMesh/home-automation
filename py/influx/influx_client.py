@@ -16,6 +16,7 @@ import dateutil.parser
 from dotenv import load_dotenv
 import utils as utl
 from telemetry_storage import TelemetryStorage
+from field_types import FieldTypes
 
 def name_room(name):
     text = name.lower()
@@ -84,37 +85,11 @@ def add_device_model(data_point):
         data_point["tags"]["model"] = device_model
     return
 
-def set_type(fields,param,set_type):
-    if(param in fields):
-        if(set_type == "float"):
-            fields[param] = float(fields[param])
-        elif(set_type == "int"):
-            fields[param] = int(fields[param])
-        elif(set_type == "bool"):
-            fields[param] = bool(fields[param])
-        elif(set_type == "boolstring"):
-            if(fields[param].lower in ["on","true","1"]):
-                fields[param] = True
-            elif(fields[param].lower in ["off","false","0"]):
-                fields[param] = False
-            else:
-                del fields[param]
-        else:
-            log.error(f"unknown type {set_type}")
-    return
-
-def check_all_types(fields):
-    for type_name,type_val in devices["allowed_fields"].items():
-        set_type(fields,type_name,type_val)
-    return
-
 def check_allowed_fields(fields):
-    for key in list(fields.keys()):#list is to copy and allow change
-        if (fields[key] is None):
+    for key in list(fields):
+        if fields[key] is None or key not in field_types.payload:
             del fields[key]
-        if(key not in list(devices["allowed_fields"].keys())):
-            del fields[key]
-    return
+
 def last_seen_fresh(last_seen_text):
     last_seen_time = dateutil.parser.parse(last_seen_text).replace(tzinfo=None)
     diff = datetime.datetime.now() - last_seen_time
@@ -160,6 +135,9 @@ def object_to_text(data):
     return point
 
 def post_message(point,topic):
+    point["fields"] = field_types.apply(point["fields"])
+    if not point["fields"]:
+        return
     try:
         record = object_to_text(point)
         write_api.write(bucket=bucket, org=org, record=record)
@@ -197,7 +175,6 @@ def construct_nrf(topic_parts,payload):
     name = topic_parts[1]
     fields = json.loads(payload)
     check_allowed_fields(fields)
-    check_all_types(fields)
     if(check_last_seen_discard(fields,name)):
         return
     if("temperature" in fields):
@@ -240,7 +217,6 @@ def construct_thread_tags(topic_parts,payload):
     name = topic_parts[1]
     fields = json.loads(payload)
     check_allowed_fields(fields)
-    check_all_types(fields)
     if(check_last_seen_discard(fields,name)):
         return
     if(len(topic_parts) == 3):
@@ -276,7 +252,6 @@ def construct_lzig(topic_parts,payload,retained=False):
                 or (last_seen and not last_seen_fresh(last_seen))):
             del fields["contact"]
     check_allowed_fields(fields)
-    check_all_types(fields)
     if(check_last_seen_discard(fields,name)):
         return
     if(check_range_discard(fields,name)):
@@ -313,7 +288,6 @@ def construct_esphome(topic_parts,payload):
     field = topic_parts[3]
     fields = {field:payload}
     check_allowed_fields(fields)
-    check_all_types(fields)
     if(not fields):
         return None
     data_point = {
@@ -333,7 +307,6 @@ def construct_generic(topic_parts,payload):
     name = topic_parts[1]
     fields = json.loads(payload)
     check_allowed_fields(fields)
-    check_all_types(fields)
     if(check_last_seen_discard(fields,name)):
         return
     data_point = {
@@ -363,7 +336,7 @@ def mqtt_on_message(client, userdata, msg):
             if (type(voltage) is int and 1000 <= voltage <= 20000 and
                     type(stamp) is int and now_ms - 60_000 <= stamp <= now_ms + 2000):
                 point = (Point("battery_observation").tag("group", "lzig").tag("name", topic_parts[2])
-                         .field("voltage", voltage).time(stamp, WritePrecision.MS))
+                         .field("voltage", field_types.convert("voltage", voltage)).time(stamp, WritePrecision.MS))
                 write_api.write(bucket=bucket, org=org, record=point)
             return
         if(topic_parts[0] == "shellies"):
@@ -392,6 +365,7 @@ config = cfg.configure_log(__file__)
 root_path = os.path.join(os.path.dirname(__file__),"../..")
 
 devices = utl.load_yaml(os.path.join(root_path,"devices.yaml"))
+field_types = FieldTypes(devices["influx_fields"])
 # -------------------- influxDB client -------------------- 
 bucket = config["influxdb"]["bucket"]
 org = config["influxdb"]["org"]
@@ -408,7 +382,7 @@ def telemetry_tags(point):
 policy_path = os.path.join(root_path, 'telemetry-policy.yaml')
 telemetry = TelemetryStorage(utl.load_yaml(policy_path),
                              lambda points: write_api.write(bucket=bucket, org=org, record=points),
-                             telemetry_tags) if os.path.isfile(policy_path) else None
+                             telemetry_tags, field_types) if os.path.isfile(policy_path) else None
 
 # -------------------- Mqtt Client -------------------- 
 #will start a separate thread for looping
