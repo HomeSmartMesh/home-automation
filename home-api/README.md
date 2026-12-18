@@ -86,7 +86,9 @@ When zigbee_base_topic is configured, Silent periodically requests Zigbee2MQTT's
 
 The `join` object in `GET /api/home/v1/device-health` has `open` and `endsAt` from the retained bridge info, `waiting` while something can still change, and the latest `session` with the devices that joined. A device other than the expected one has `expected: false`. Sessions are kept in memory only.
 
-### Window warnings
+### Window warnings (parked)
+
+Detection is off: `window_temperature_sensors` is empty in config.silent.json, so the route returns no sensors and no events, and Home App hides its Warnings tab. The temperature rule was judged not reliable enough on 18 December 2026. It missed openings that cool slowly, and it did not work with the Living Room's 1 °C sensor. Turn it on again only with a better temperature drop model, by mapping room IDs to window-side temperature topics, such as `"bedroom": "lzig/bedroom window weather"`. The rest of this section describes the parked rule.
 
 `GET /api/home/v1/warnings` lists sharp temperature drops at a window that no contact reported open, over the last seven days. A drop is 1.0 °C within 10 minutes on the room's window-side sensor. `contacts` is `closed`, or `silent` when a contact had no report for three hours. The list is recomputed from InfluxDB and nothing is saved. It never writes to a valve. Rooms and the outdoor reference are `window_temperature_sensors` and `outdoor_temperature_topic` in config.silent.json.
 

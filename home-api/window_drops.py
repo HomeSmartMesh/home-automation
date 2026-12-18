@@ -1,5 +1,8 @@
 """Warn about a sharp temperature drop at a window that no contact reported open.
 
+Parked since 18 December 2026: temperature alone is not a reliable sign of an open window,
+and window_temperature_sensors is empty, so no room is watched. See the README.
+
 Warning only: nothing here writes to a valve. Every warning is recomputed from the stored
 sensor readings, so nothing is saved and a restart cannot bring back an old one.
 """

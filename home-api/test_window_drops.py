@@ -50,6 +50,11 @@ class WindowDropsTest(unittest.TestCase):
         self.assertIsNone(result["events"][0]["outdoorC"])
         self.assertFalse(result["sensors"][0]["fresh"])
 
+    def test_no_configured_sensor_turns_detection_off(self):
+        # No history configuration is needed, so this also shows that nothing is queried.
+        result = WindowDrops({}, {}, {}, "lzig/balcony weather", None, None).snapshot()
+        self.assertEqual((result["available"], result["sensors"], result["events"]), (True, [], []))
+
     def test_unreadable_history_is_unavailable(self):
         drops = WindowDrops({"bedroom": "lzig/x"}, {}, {}, None, {"bucket": "mqtt"}, Path("missing-token"))
         self.assertFalse(drops.snapshot()["available"])
