@@ -42,12 +42,13 @@ scrape_configs:
       max_age: 12h
     relabel_configs:
       # Keep only log lines whose systemd unit is astro.service
-      - source_labels: ['__journal__systemd_unit']
+      # Astro is a user service, so its own unit is in the user unit label.
+      - source_labels: ['__journal__systemd_user_unit']
         regex: astro\.service
         action: keep
 
-      # Rename Promtail’s internal label __journal__systemd_unit to a simpler "unit"
-      - source_labels: ['__journal__systemd_unit']
+      # Rename Promtail’s internal label to a simpler "unit"
+      - source_labels: ['__journal__systemd_user_unit']
         target_label: 'unit'
 
       - source_labels: []
@@ -65,10 +66,14 @@ scrape_configs:
     pipeline_stages:
       - decolorize: {}
     relabel_configs:
-      - source_labels: ['__journal__systemd_unit']
-        regex: (heat_cut|influx_mqtt|bathroom|hue|zigbee2mqtt|pc_power|watchbots|influxdb|mosquitto)\.service
+      # System unit and user unit, joined with ";". User services all run under user@<uid>.service.
+      - source_labels: ['__journal__systemd_unit', '__journal__systemd_user_unit']
+        regex: (hue|zigbee2mqtt|influxdb|mosquitto)\.service;.*|.*;(heat_cut|influx_mqtt|bathroom|pc_power)\.service
         action: keep
       - source_labels: ['__journal__systemd_unit']
+        target_label: 'unit'
+      - source_labels: ['__journal__systemd_user_unit']
+        regex: (.+)
         target_label: 'unit'
       - source_labels: ['__journal__systemd_unit']
         target_label: 'app'
