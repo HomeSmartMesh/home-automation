@@ -1,0 +1,37 @@
+# Light names for agents, keyed by Home API ID, so a rename in Hue never breaks the map.
+# A light missing here keeps its current name. The current Hue name is always accepted too.
+# Reasons and the renaming order: electro-context, projects/home-automation/agentic-control/light-names.md
+
+[lights]
+"hue:31" = "Living ceiling 1"
+"hue:41" = "Living ceiling 2"
+"hue:35" = "Living ceiling 3"
+"hue:32" = "Living ceiling 4"
+"hue:33" = "Living ceiling 5"
+"hue:28" = "Living Malm 1"
+"hue:30" = "Living Malm 2"
+"hue:29" = "Living Malm 3"
+"hue:37" = "Living Malm 4"
+"hue:18" = "Bedroom Malm"
+"hue:6" = "Bedroom middle"
+"hue:19" = "Bedroom window"
+"poster" = "Bedroom poster"
+"hue:27" = "Office ceiling"
+"hue:39" = "Office curtain"
+"hue:44" = "Office desk"
+"office-lifx" = "Office lamp"
+"hue:20" = "Kitchen ceiling"
+"hue:12" = "Hallway ceiling 1"
+"hue:16" = "Hallway ceiling 2"
+"hue:40" = "Hallway ceiling 3"
+"hue:36" = "Hallway ceiling 4"
+"hue:42" = "Hallway ceiling 5"
+"hue:26" = "Corridor ceiling"
+"hue:43" = "Toilet ceiling"
+"hue:45" = "Toilet 1"
+"hue:46" = "Toilet 2"
+"hue:23" = "Bathroom ceiling"
+
+[groups]
+"livingroom-top" = "Living ceiling"
+"livingroom-malms" = "Living Malms"

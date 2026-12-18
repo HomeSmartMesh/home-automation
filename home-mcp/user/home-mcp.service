@@ -1,0 +1,17 @@
+[Unit]
+Description=Home MCP, lets agents see and control the home through the Home API
+Wants=home-api.service
+After=home-api.service
+
+[Service]
+Type=simple
+UMask=0077
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=%h/.local/share/home-mcp
+ExecStart=%h/.local/share/home-mcp/.venv/bin/python server.py --api http://127.0.0.1:8077 --http 10.0.0.91:8094
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

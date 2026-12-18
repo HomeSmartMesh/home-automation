@@ -1,0 +1,9 @@
+[project]
+name = "home-mcp"
+version = "0.1.0"
+description = "MCP server that lets an agent use the home like a person uses the Home App"
+requires-python = ">=3.12"
+dependencies = ["fastmcp==4.2.10"]
+
+[tool.uv]
+package = false
