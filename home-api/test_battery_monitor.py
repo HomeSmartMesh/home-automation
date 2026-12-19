@@ -51,18 +51,18 @@ class BatteryMonitorTest(unittest.TestCase):
 
     def test_hue_match_survives_resource_renumbering_and_disconnection(self):
         accessory = {
-            "uniqueid": "00:17:88:01:04:ae:d0:5e-02-fc00",
+            "uniqueid": "00:17:88:01:04:f7:d9:e8-02-fc00",
             "config": {"battery": 0, "reachable": True},
             "state": {"lastupdated": "2027-01-15T07:59:50"},
         }
         hue = SimpleNamespace(request=lambda _: {"700": accessory})
-        device = self.device("Livingroom Switch", hue)
+        device = self.device("Bathroom hue Switch", hue)
         self.assertTrue(device["fresh"])
         self.assertEqual(device["percent"]["value"], 0)
         self.assertEqual(device["percent"]["observedAt"], self.now)
         self.assertEqual(device["lastSeenAt"], self.now - 10)
         self.now += 31
         accessory["config"]["reachable"] = False
-        device = self.device("Livingroom Switch", hue)
+        device = self.device("Bathroom hue Switch", hue)
         self.assertFalse(device["fresh"])
         self.assertEqual(device["percent"]["value"], 0)
