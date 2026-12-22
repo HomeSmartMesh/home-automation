@@ -9,7 +9,7 @@ https://10.0.0.91:8443 {
 	tls internal
 
 	@api {
-		remote_ip 10.0.0.0/24
+		remote_ip 10.0.0.0/24 10.200.200.0/24
 		path /api/home/v1/*
 	}
 	handle @api {
