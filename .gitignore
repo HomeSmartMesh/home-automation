@@ -3,3 +3,4 @@ venv
 .env
 .venv
 zigbee2mqtt/backups/
+.cache/
