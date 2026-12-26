@@ -5,3 +5,4 @@ images
 __pycache__
 Balcony.json
 cameras.json
+session.json
