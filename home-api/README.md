@@ -33,6 +33,8 @@ If a future rollout sets `HOME_API_WRITE_TOKEN`, command requests must carry `Au
 
 Silent runs `home-api.service` and `home-api-gateway.service` as systemd user services. The API remains on loopback. Caddy 2.11.9 serves `https://10.0.0.91:8443/api/home/v1/` only on the home subnet and renews its internal TLS certificate. The existing HTTP web services keep their listeners.
 
+The gateway also serves `/api/agents/v1/`, the chat with the agents on Silent, for the Agents tab of the Home App. Only VPN addresses reach it, because the agents have full access. The gateway adds the key of [agent-runner](https://github.com/VectorMind/agent-runner) itself, so devices hold none until there are device keys. The key is in `~/.config/home-automation-api/agent.key` on Silent and was made with `agent key add gateway`.
+
 Verify the Caddy Linux binary against the [official release checksums](https://github.com/caddyserver/caddy/releases/tag/v2.11.9). Download the pinned dependency wheels from `requirements.txt`, then run `sh user/install.sh /path/to/verified/caddy /path/to/wheels` with the Silent user's systemd manager available. Existing live configuration and CA storage are preserved on reruns. The API defaults to read-only. Plan IP changes with the router's DHCP reservation.
 
 For Android, copy only the public root from `~/.local/share/home-console-ingress/caddy/pki/authorities/local/root.crt` and package it with the app for the scoped Silent host. Keep Caddy's CA data directory protected and persistent. The [Home Console build instructions](https://github.com/HomeSmartMesh/home-console/tree/main/android) describe generating those resources.

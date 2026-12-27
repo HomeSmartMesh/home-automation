@@ -15,6 +15,17 @@ https://10.0.0.91:8443 {
 	handle @api {
 		reverse_proxy 127.0.0.1:8077
 	}
+
+	# The agents can do anything on Silent, so only the VPN reaches them, not the home subnet.
+	@agents {
+		remote_ip 10.200.200.0/24
+		path /api/agents/v1/*
+	}
+	handle @agents {
+		reverse_proxy 127.0.0.1:8095 {
+			header_up Authorization "Bearer {file./home/wass/.config/home-automation-api/agent.key}"
+		}
+	}
 	handle {
 		respond 404
 	}

@@ -25,6 +25,7 @@ SERVICES = {
     "home-api-gateway.service": ("Home API gateway", True),
     "home-web.service": ("Home Webapp", True),
     "home-3d.service": ("Home 3D", True),
+    "agent-runner.service": ("Agents", True),
 }
 WINDOW = 86400
 INTERVAL = 30
