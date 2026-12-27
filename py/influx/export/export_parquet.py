@@ -2,7 +2,7 @@
 
 schema.yaml decides which tables and columns are written and with which type. The export stops
 if InfluxDB has a table or column that schema.yaml does not list, so nothing is left out unseen.
-The number of values and the sum of every column are compared between InfluxDB and each file.
+The number of values per device and column and the sum of every column are compared between InfluxDB and each file.
 """
 import argparse
 import csv
@@ -59,16 +59,20 @@ class Influx:
     def __init__(self, url, database, token):
         self.url, self.database = url, database
         self.session = requests.Session()
-        self.session.headers.update({"Authorization": f"Token {token}", "Accept": "application/csv"})
+        self.session.headers["Authorization"] = f"Token {token}"
 
-    def query(self, text):
+    def query(self, text, accept="application/csv"):
         for attempt in range(4):
             try:
-                reply = self.session.get(f"{self.url}/query", timeout=300,
+                reply = self.session.get(f"{self.url}/query", timeout=300, headers={"Accept": accept},
                                          params={"db": self.database, "epoch": "ns", "q": text})
                 reply.raise_for_status()
                 # Influx reports some query errors with status 200.
-                if reply.content.startswith(b"error") or reply.content.startswith(b"{"):
+                if accept == "application/json":
+                    failed = "error" in reply.json()["results"][0]
+                else:
+                    failed = reply.content.startswith((b"error", b"{"))
+                if failed:
                     raise RuntimeError(reply.text[:300])
                 return reply.content
             except (requests.ConnectionError, requests.Timeout):
@@ -106,10 +110,19 @@ def span(start, end):
 
 
 def counts(influx, measurement, columns, start, end):
+    """Number of values of every field, for each combination of tags."""
     fields = [column["name"] for column in columns if column["role"] == "field"]
+    tags = [column["name"] for column in columns if column["role"] == "tag"]
     chosen = ", ".join(f"count({quote(name)}) AS {quote(name)}" for name in fields)
-    rows = influx.rows(f"SELECT {chosen} FROM {quote(measurement)} WHERE {span(start, end)}")
-    return {name: int(rows[0][name] or 0) if rows else 0 for name in fields}
+    text = f"SELECT {chosen} FROM {quote(measurement)} WHERE {span(start, end)} GROUP BY *"
+    result = {}
+    for series in json.loads(influx.query(text, "application/json"))["results"][0].get("series", []):
+        found = series.get("tags", {})
+        row = dict(zip(series["columns"], series["values"][0]))
+        for name in fields:
+            if row[name]:
+                result[(*(found.get(tag) or None for tag in tags), name)] = row[name]
+    return result
 
 
 def sums(influx, measurement, columns, start, end):
@@ -122,16 +135,24 @@ def sums(influx, measurement, columns, start, end):
 
 
 def read_rows(influx, measurement, columns, start, end, target):
-    chosen = ", ".join(quote(column["name"]) for column in columns if column["role"] != "time")
+    # Influx puts the table name into a CSV column called name, which would hide a tag of that name.
+    # Every column is therefore read under a prefixed name.
+    chosen = ", ".join(f"{quote(column['name'])} AS {quote('c_' + column['name'])}"
+                       for column in columns if column["role"] != "time")
     body = influx.query(f"SELECT {chosen} FROM {quote(measurement)} WHERE {span(start, end)}")
     if not body.strip():
         return target.empty_table()
-    types = {field.name: field.type for field in target}
+    names = ["time" if field.name == "time" else "c_" + field.name for field in target]
+    header = body.split(b"\n", 1)[0].decode("utf-8").strip().split(",")
+    if any(header.count(name) != 1 for name in names):
+        raise RuntimeError(f"{measurement}: unexpected columns {header}")
+    types = dict(zip(names, (field.type for field in target)))
     types["time"] = pa.int64()
     table = pacsv.read_csv(io.BytesIO(body), convert_options=pacsv.ConvertOptions(
-        column_types=types, include_columns=[field.name for field in target], strings_can_be_null=True,
+        column_types=types, include_columns=names, strings_can_be_null=True,
         null_values=[""], true_values=["true"], false_values=["false"]),
         parse_options=pacsv.ParseOptions(newlines_in_values=True))
+    table = table.rename_columns([field.name for field in target])
     time_index = target.get_field_index("time")
     stamps = table.column(time_index).cast(pa.timestamp("ns")).cast(TYPES["timestamp"])
     table = table.set_column(time_index, target.field("time"), stamps)
@@ -149,12 +170,14 @@ def months(first, end):
 def export_month(influx, name, table, version, start, end, path, step):
     columns = table["columns"]
     expected = counts(influx, table["measurement"], columns, start, end)
-    if not any(expected.values()):
+    if not expected:
         return None
     target = arrow_schema(name, table, version)
     order = [(column["name"], "ascending") for column in columns if column["role"] == "tag"] + [("time", "ascending")]
     expected_sums = sums(influx, table["measurement"], columns, start, end)
-    written = dict.fromkeys(expected, 0)
+    fields = [column["name"] for column in columns if column["role"] == "field"]
+    tags = [column["name"] for column in columns if column["role"] == "tag"]
+    written = {}
     written_sums = dict.fromkeys(expected_sums, 0.0)
     total = 0
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -171,14 +194,18 @@ def export_month(influx, name, table, version, start, end, path, step):
     # Count from the finished file, not from memory.
     saved = pq.ParquetFile(partial)
     for group in range(saved.num_row_groups):
-        content = saved.read_row_group(group, columns=list(expected))
-        for field in expected:
-            written[field] += content.num_rows - content.column(field).null_count
+        content = saved.read_row_group(group, columns=tags + fields)
+        for row in content.group_by(tags).aggregate([(field, "count") for field in fields]).to_pylist():
+            for field in fields:
+                if row[field + "_count"]:
+                    key = (*(row[tag] for tag in tags), field)
+                    written[key] = written.get(key, 0) + row[field + "_count"]
         for field in expected_sums:
             written_sums[field] += pc.sum(content.column(field)).as_py() or 0.0
     if written != expected or saved.metadata.num_rows != total:
-        different = {field: (expected[field], written[field]) for field in expected if expected[field] != written[field]}
-        raise RuntimeError(f"{path.name}: InfluxDB and file differ (expected, written): {different}")
+        different = {key: (expected.get(key), written.get(key)) for key in expected.keys() | written.keys()
+                     if expected.get(key) != written.get(key)}
+        raise RuntimeError(f"{path.name}: InfluxDB and file differ (expected, written): {str(different)[:500]}")
     for field, value in expected_sums.items():
         if not math.isclose(value, written_sums[field], rel_tol=1e-6, abs_tol=1e-3):
             raise RuntimeError(f"{path.name}: sum of {field} is {value} in InfluxDB, {written_sums[field]} in the file")

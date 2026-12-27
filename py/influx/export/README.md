@@ -24,7 +24,7 @@ A month that was complete is skipped on the next run. The current month is writt
 
 ## Checks
 
-For each file the number of values in every column and the sum of every numeric column are read from InfluxDB and compared with the finished file. The export stops if they differ.
+For each file the number of values in every column, separately for each device, and the sum of every numeric column are read from InfluxDB and compared with the finished file. The export stops if they differ.
 
 ## Reading
 
