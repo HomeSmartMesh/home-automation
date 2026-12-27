@@ -1,0 +1,294 @@
+# Tables of the sensor history export. export_parquet.py reads this file and writes exactly these columns.
+#
+# measurement  table name in InfluxDB. The key of the table is the name used for files.
+# role         time, tag (describes the device) or field (measured value)
+# type         timestamp (UTC, nanoseconds), string, float or bool
+# unit         only listed where it is known. A missing value stays empty (null).
+# read_hours   how much time one query reads. Smaller needs less memory.
+#
+# Raise version when a column changes, and export again with --force.
+
+version: 1
+database: mqtt
+start: "2023-05"
+
+tables:
+  air:
+    description: Air quality sensors
+    measurement: air
+    read_hours: 168
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: co2, type: float, role: field, unit: "ppm"}
+      - {name: formaldehyd, type: float, role: field}
+      - {name: humidity, type: float, role: field, unit: "%"}
+      - {name: linkquality, type: float, role: field}
+      - {name: pm1, type: float, role: field, unit: "µg/m³"}
+      - {name: pm10, type: float, role: field, unit: "µg/m³"}
+      - {name: pm25, type: float, role: field, unit: "µg/m³"}
+      - {name: temperature, type: float, role: field, unit: "°C"}
+      - {name: voc, type: float, role: field}
+
+  ambient:
+    description: Climate and light of the Thread sensor tags
+    measurement: ambient
+    read_hours: 48
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: device, type: string, role: tag, description: "Device name in the oldest data, later replaced by name"}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: model, type: string, role: tag, description: Device model}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: alive, type: float, role: field}
+      - {name: breath_voc, type: float, role: field, unit: "ppm"}
+      - {name: co2_eq, type: float, role: field, unit: "ppm"}
+      - {name: gas0, type: float, role: field}
+      - {name: humidity, type: float, role: field, unit: "%"}
+      - {name: iaq, type: float, role: field}
+      - {name: iaq_accuracy, type: float, role: field}
+      - {name: light, type: float, role: field}
+      - {name: light_blue, type: float, role: field}
+      - {name: light_green, type: float, role: field}
+      - {name: light_ir, type: float, role: field}
+      - {name: light_red, type: float, role: field}
+      - {name: pressure, type: float, role: field, unit: "hPa"}
+      - {name: runin, type: bool, role: field}
+      - {name: stabilization, type: bool, role: field}
+      - {name: temperature, type: float, role: field, unit: "°C"}
+      - {name: voltage, type: float, role: field, unit: "V"}
+
+  battery_observation:
+    description: Battery reports of Zigbee devices
+    measurement: battery_observation
+    read_hours: 168
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: percentage, type: float, role: field, unit: "%"}
+      - {name: voltage, type: float, role: field, unit: "mV"}
+
+  button_event:
+    description: Presses of buttons and wall switches
+    measurement: button_event
+    read_hours: 168
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: action, type: string, role: field}
+
+  env:
+    description: "Room environment sensors, among them the Thingy:53"
+    measurement: env
+    read_hours: 24
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: device, type: string, role: tag, description: "Device name in the oldest data, later replaced by name"}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: model, type: string, role: tag, description: Device model}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: breath_voc, type: float, role: field, unit: "ppm"}
+      - {name: co2, type: float, role: field, unit: "ppm"}
+      - {name: co2_eq, type: float, role: field, unit: "ppm"}
+      - {name: formaldehyd, type: float, role: field}
+      - {name: gas0, type: float, role: field}
+      - {name: humidity, type: float, role: field, unit: "%"}
+      - {name: iaq, type: float, role: field}
+      - {name: iaq_accuracy, type: float, role: field}
+      - {name: linkquality, type: float, role: field}
+      - {name: pm10, type: float, role: field, unit: "µg/m³"}
+      - {name: pm25, type: float, role: field, unit: "µg/m³"}
+      - {name: pressure, type: float, role: field, unit: "Pa"}
+      - {name: runin, type: bool, role: field}
+      - {name: stabilization, type: bool, role: field}
+      - {name: temperature, type: float, role: field, unit: "°C"}
+      - {name: voc, type: float, role: field}
+
+  floody:
+    description: Water sensor
+    measurement: floody
+    read_hours: 168
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: battery, type: float, role: field, unit: "%"}
+      - {name: temperature, type: float, role: field, unit: "°C"}
+      - {name: voltage, type: float, role: field}
+
+  heating:
+    description: "Radiator valves, older recording"
+    measurement: heating
+    read_hours: 168
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: device, type: string, role: tag, description: "Device name in the oldest data, later replaced by name"}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: battery, type: float, role: field, unit: "%"}
+      - {name: current_heating_setpoint, type: float, role: field, unit: "°C"}
+      - {name: linkquality, type: float, role: field}
+      - {name: local_temperature, type: float, role: field, unit: "°C"}
+      - {name: occupied_heating_setpoint, type: float, role: field, unit: "°C"}
+      - {name: pi_heating_demand, type: float, role: field, unit: "%"}
+      - {name: unoccupied_heating_setpoint, type: float, role: field, unit: "°C"}
+      - {name: voltage, type: float, role: field}
+
+  heating_command:
+    description: Commands sent to radiator valves
+    measurement: heating_command
+    read_hours: 168
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: requested_current_heating_setpoint, type: float, role: field, unit: "°C"}
+      - {name: requested_occupied_heating_setpoint, type: float, role: field, unit: "°C"}
+      - {name: requested_trv_mode, type: float, role: field}
+      - {name: requested_valve_position, type: float, role: field}
+      - {name: requested_window_override, type: bool, role: field}
+
+  heating_observation:
+    description: "Values reported by radiator valves, with their source"
+    measurement: heating_observation
+    read_hours: 168
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: source, type: string, role: tag, description: "Report sent by the valve, or answer to a read"}
+      - {name: current_heating_setpoint, type: float, role: field, unit: "°C"}
+      - {name: error_status, type: float, role: field}
+      - {name: local_temperature, type: float, role: field, unit: "°C"}
+      - {name: occupied_heating_setpoint, type: float, role: field, unit: "°C"}
+      - {name: pi_heating_demand, type: float, role: field, unit: "%"}
+      - {name: trv_mode, type: float, role: field}
+      - {name: valve_position, type: float, role: field}
+      - {name: window_override, type: bool, role: field}
+
+  light:
+    description: "Light sensors, raw values by colour"
+    measurement: light
+    read_hours: 24
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: device, type: string, role: tag, description: "Device name in the oldest data, later replaced by name"}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: model, type: string, role: tag, description: Device model}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: ambient, type: float, role: field}
+      - {name: light_blue, type: float, role: field}
+      - {name: light_green, type: float, role: field}
+      - {name: light_ir, type: float, role: field}
+      - {name: light_red, type: float, role: field}
+
+  network:
+    description: "Contacts, buttons, switches and other device states"
+    measurement: network
+    read_hours: 72
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: device, type: string, role: tag, description: "Device name in the oldest data, later replaced by name"}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: model, type: string, role: tag, description: Device model}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: battery, type: float, role: field, unit: "%"}
+      - {name: contact, type: bool, role: field}
+      - {name: energy, type: float, role: field}
+      - {name: humidity, type: float, role: field, unit: "%"}
+      - {name: illuminance_lux, type: float, role: field, unit: "lx"}
+      - {name: linkquality, type: float, role: field}
+      - {name: local_temperature, type: float, role: field, unit: "°C"}
+      - {name: occupied_heating_setpoint, type: float, role: field, unit: "°C"}
+      - {name: pi_heating_demand, type: float, role: field, unit: "%"}
+      - {name: power, type: float, role: field, unit: "W"}
+      - {name: rssi, type: float, role: field, unit: "dBm"}
+      - {name: unoccupied_heating_setpoint, type: float, role: field, unit: "°C"}
+      - {name: voltage, type: float, role: field, unit: "mV"}
+
+  socket:
+    description: Power and energy of sockets
+    measurement: socket
+    read_hours: 12
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: device, type: string, role: tag, description: "Device name in the oldest data, later replaced by name"}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: current, type: float, role: field, unit: "A"}
+      - {name: energy, type: float, role: field, description: "Counter. kWh where group is lzig, watt-minutes where group is shellies"}
+      - {name: linkquality, type: float, role: field}
+      - {name: power, type: float, role: field, unit: "W", description: "Since December 2026 the maximum of each 30 s window"}
+      - {name: voltage, type: float, role: field, unit: "V"}
+
+  socket_event:
+    description: Sockets switched on or off
+    measurement: socket_event
+    read_hours: 168
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: relay_on, type: bool, role: field}
+
+  state:
+    description: Voltage and activity of the tags
+    measurement: state
+    read_hours: 48
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: device, type: string, role: tag, description: "Device name in the oldest data, later replaced by name"}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: model, type: string, role: tag, description: Device model}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: alive, type: float, role: field}
+      - {name: voltage, type: float, role: field, unit: "V"}
+
+  weather:
+    description: Temperature and humidity sensors
+    measurement: weather
+    read_hours: 72
+    columns:
+      - {name: time, type: timestamp, role: time}
+      - {name: device, type: string, role: tag, description: "Device name in the oldest data, later replaced by name"}
+      - {name: function, type: string, role: tag, description: Derived from the device name}
+      - {name: group, type: string, role: tag, description: "Origin of the reading, such as lzig for Zigbee"}
+      - {name: model, type: string, role: tag, description: Device model}
+      - {name: name, type: string, role: tag, description: Device name}
+      - {name: room, type: string, role: tag, description: Derived from the device name}
+      - {name: battery, type: float, role: field, unit: "%"}
+      - {name: co2, type: float, role: field, unit: "ppm"}
+      - {name: formaldehyd, type: float, role: field}
+      - {name: humidity, type: float, role: field, unit: "%"}
+      - {name: illuminance_lux, type: float, role: field, unit: "lx"}
+      - {name: linkquality, type: float, role: field}
+      - {name: pm25, type: float, role: field, unit: "µg/m³"}
+      - {name: pressure, type: float, role: field}
+      - {name: temperature, type: float, role: field, unit: "°C"}
+      - {name: voc, type: float, role: field}
+      - {name: voltage, type: float, role: field, unit: "mV"}
