@@ -9,6 +9,7 @@ used:
     - home-api-gateway: the secure LAN entrance to home-api
     - home-mcp: lets agents see and control the home, over home-api
     - home-web: heating and switches in the browser
+    - monitor: checks of the home and its services, run by a timer of agent-runner
     - influxdb: 
     - mosquitto: eclipse-mosquitto
 

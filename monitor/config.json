@@ -1,0 +1,16 @@
+{
+  "limits": {
+    "restarts_per_hour": 3,
+    "silent_hours": 6,
+    "silent_together": 5,
+    "battery_percent": 15,
+    "disk_percent": 90,
+    "memory_free_percent": 5
+  },
+  "expected_silent": {
+    "bathroom heat": "batteries removed by the owner, December 2026",
+    "bedroom heat": "batteries removed by the owner, December 2026",
+    "kitchen heat": "batteries removed by the owner, December 2026",
+    "office heat": "batteries removed by the owner, December 2026"
+  }
+}
