@@ -13,6 +13,8 @@ https://homesmartmesh.github.io/frameworks/raspi/
 
 For how Zigbee readings flow from devices through Zigbee2MQTT and our extensions to InfluxDB, the Home API and Home Console, see [Zigbee data flow](zigbee-data-flow.md).
 
+For what the home server needs in a backup or a move to another machine, see the [backup plan](plans/2026-12/27/silent-backup/plan.md).
+
 # Safety notice
 * Power Sockets have deadly voltage and should not be self altered
 * Usage of certified products such as Shelly or others is recommended for any high voltage product
