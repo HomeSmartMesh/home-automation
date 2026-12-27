@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 import paho.mqtt.client as mqtt
 import yaml
 
+from app_release import app_release
 from battery_changes import BatteryChanges
 from battery_detection import BatteryDetection
 from battery_monitor import BatteryMonitor
@@ -107,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == PREFIX + "/health":
                 self.json_response(200, {"brokerConnected": state.broker_connected()})
             elif method == "GET" and path == PREFIX + "/state":
-                self.json_response(200, state.snapshot(principal))
+                self.json_response(200, {**state.snapshot(principal), "app": app_release(self.server.app_release_path)})
             elif method == "GET" and path == PREFIX + "/device-health":
                 snapshot = self.server.device_health.snapshot(state.broker_connected(), state.zigbee_healthy)
                 snapshot["join"] = self.server.zigbee_join.snapshot()
@@ -442,6 +443,7 @@ def main():
             config.get("outdoor_temperature_topic"), config.get("socket_history"), influx_token)
         server.socket_history = SocketHistory(state.socket_monitors, config.get("socket_history"),
                                               influx_token)
+        server.app_release_path = config.get("app_release_path", "~/.local/share/home-app/version.json")
         server.origin = os.environ.get("HOME_API_ORIGIN")
         server.write_token = os.environ.get("HOME_API_WRITE_TOKEN")
         client.connect_async(config["broker"], config["port"])
