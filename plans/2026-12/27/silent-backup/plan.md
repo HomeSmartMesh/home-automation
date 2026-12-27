@@ -37,7 +37,7 @@ The copy of `configuration.yaml` and `database.db` in [`zigbee2mqtt/data`](../..
 | Firebase key and app file | `~/apps/agent-runner/private`, `~/android/home-console/android/app/google-services.json` **Secret** |
 | Google Drive access | `~/.config/rclone/rclone.conf` **Secret** |
 | Blink sign-in | `~/.config/blink` **Secret** |
-| Website and photo page settings | `.env` in `~/websites/astro-home-control` and in `~/apps/smart-home-projects/tools/photos` **Secret** |
+| Website and photo page settings | `.env` in `~/websites/astro-home-control` and in `~/dev/HomeSmartMesh/homesmartmesh.github.io/tools/photos` **Secret** |
 | Media library catalogue | `~/.local/share/media-library/catalog.db` |
 | SSH keys of silent | `~/.ssh` **Secret**. A new machine can also get new ones |
 | Service definitions | `~/.config/systemd/user`, and in `/etc/systemd/system`: `zigbee2mqtt.service`, `hue.service.d`, `zigbee2mqtt.service.d`, `loki.service`, `promtail.service`, `silent-dashboard-http.service`. Also `/lib/systemd/system/hue.service` |
