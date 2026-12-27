@@ -1,5 +1,7 @@
 This is a home automation deployment folder, it consists of a collection of systemd microservices.
 
+Most home services are user services, so check them with `systemctl --user` and `journalctl --user`. Zigbee2MQTT, Hue, Mosquitto, InfluxDB, Telegraf, Grafana, Loki and Promtail are system services, without `--user`. A service that looks missing or inactive is often just in the other group.
+
 For how Zigbee data moves from devices through Zigbee2MQTT, our extensions and MQTT to its consumers, read [zigbee-data-flow.md](zigbee-data-flow.md).
 
 ## Independent of machine and agent
