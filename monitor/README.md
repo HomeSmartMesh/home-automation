@@ -17,6 +17,6 @@
 | One device is silent, or a battery is low | No |
 | Updates wait for a restart of the server | No |
 
-`config.json` holds the limits, and in `expected_silent` the devices that are silent on purpose, each with the reason. The services come from [service_health.py](../home-api/service_health.py), and device data from the running Home API.
+`config.json` holds the limits, and in `expected_silent` the devices that are silent on purpose, each with the reason. The services come from [service_health.py](../home-api/service_health.py) and from `EXTRA_SERVICES` in `check.py`, and device data from the running Home API.
 
 Tests: `python3 -m unittest` in this folder.

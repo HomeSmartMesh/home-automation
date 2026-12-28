@@ -17,7 +17,18 @@ import service_health  # noqa: E402
 service_health.WINDOW = 3600  # Reading a whole day of the journal takes seconds.
 
 API = "http://127.0.0.1:8077/api/home/v1"
-EXTRA_SERVICES = {"home-mcp.service": ("Home MCP", True), "telegraf.service": ("Telegraf", False)}
+EXTRA_SERVICES = {  # Not on the Services page of the Home App. True is a user service.
+    "home-mcp.service": ("Home MCP", True),
+    "media-library.service": ("Media library", True),
+    "media-library-drive.service": ("Drive mount of the media library", True),
+    "photo-page.service": ("Photo page", True),
+    "photo-page-drive.service": ("Drive mount of the photo page", True),
+    "silent-dashboard.service": ("Dashboard of the server", True),
+    "telegraf.service": ("Telegraf", False),
+    "grafana-server.service": ("Grafana", False),
+    "loki.service": ("Loki", False),
+    "promtail.service": ("Promtail", False),
+}
 PROBES = [("Home API", 8077, "/healthz"), ("Zigbee2MQTT", 8030, "/"), ("InfluxDB", 8086, "/health"), ("Agents", 8095, "/healthz")]
 DEVICE_KEYS = ["zigbee", "devices", "device:", "radiator:"]
 
