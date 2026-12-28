@@ -4,6 +4,15 @@ Opened 2026-12-27. Progress is in [implementation.md](implementation.md).
 
 If silent's disk fails today, the code comes back from GitHub, but the sensor history, the Zigbee network state and the private keys do not. No scheduled backup was found among the timers, the cron folders and the user's crontab. Silent has one 240 GB disk with 80 GB used.
 
+## Open points
+
+As of 2026-12-28. The owner parked the rest of this plan.
+
+- [ ] Open the encrypted secrets zip once with its password, then delete the unencrypted one in `~/backups/secrets` on silent.
+- [ ] Make a new secrets zip. The one of 2026-12-28 was made just before the Firebase key and the list of approved phones moved to the Home API. It holds both in their old places, `~/apps/agent-runner/private` and `~/.config/agent-runner/devices.json`.
+- [ ] Copy the sensor history from `~/backups/sensor-history` on silent to OneDrive, by the owner.
+- [ ] Later: export the finished month every month, and schedule the machine bundle.
+
 This plan has two parts that can be done separately:
 
 1. **Machine bundle**: small files that make a new machine behave like silent. About 10 MB without old logs.
@@ -37,7 +46,7 @@ Sizes and paths were read on silent on 2026-12-27. This page names where secrets
 | Zigbee network | `~/.local/share/zigbee2mqtt-staging/2.14.4/live-data`: `configuration.yaml`, `coordinator_backup.json`, `database.db`, `state.json`, `external_converters/`, `external_extensions/`. **Secret**, about 0.2 MB without `log/` | Every Zigbee device has to be paired and named again |
 | App signing key | `~/.android/debug.keystore`. **Secret** | Phones refuse the next Home App update. The app has to be uninstalled first |
 | Certificate authority of the gateway | `~/.local/share/home-console-ingress/caddy/pki`. **Secret** | The Home App and browsers stop trusting the Home API until they get a new certificate |
-| Home API database | `~/.config/home-automation-api/state.db`, about 4 MB with its write-ahead log | Battery replacement history, presets, command history and warnings are lost |
+| Home API database | `~/.config/home-automation-api/state.db`, about 4 MB with its write-ahead log | Battery replacement history, presets, command history and warnings are lost, and every phone has to be approved again |
 | Sensor history | `/var/lib/influxdb` | See [Sensor history](#sensor-history) |
 | Thread network, retired | `/var/backups/silent-thread.*`, root only. **Secret** | The old Thread network cannot be revived |
 
@@ -50,8 +59,8 @@ The copy of `configuration.yaml` and `database.db` in [`zigbee2mqtt/data`](../..
 | Home API configuration, Caddyfile, Influx read token | `~/.config/home-automation-api` **Secret** |
 | Influx tokens of the collector and tools | `.env` and `py/influx/.env` in `~/raspi` **Secret** |
 | Hue bridge user | `~/.python_hue` **Secret** |
-| Agent service: approved phones, keys, chats | `~/.config/agent-runner`, `~/.local/state/agent-runner/agents.db` **Secret** |
-| Firebase key and app file | `~/apps/agent-runner/private`, `~/android/home-console/android/app/google-services.json` **Secret** |
+| Agent service: keys, chats | `~/.config/agent-runner`, `~/.local/state/agent-runner/agents.db` **Secret** |
+| Firebase key and app file | `~/.config/home-automation-api/firebase-key.json`, `~/android/home-console/android/app/google-services.json` **Secret** |
 | Google Drive access | `~/.config/rclone/rclone.conf` **Secret** |
 | Blink sign-in | `~/.config/blink` **Secret** |
 | Website and photo page settings | `.env` in `~/websites/astro-home-control` and in `~/dev/HomeSmartMesh/homesmartmesh.github.io/tools/photos` **Secret** |

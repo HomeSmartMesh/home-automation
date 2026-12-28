@@ -17,7 +17,7 @@ For how a warning reaches the phone, see [Warnings of the home](alerts/README.md
 
 For how the AI agents on the home server connect to these services, see [How the agents and the home services work together](https://github.com/VectorMind/electro-context/blob/main/projects/home-automation/agents-architecture.md).
 
-For what the home server needs in a backup or a move to another machine, see the [backup plan](plans/2026-12/27/silent-backup/plan.md).
+Current work is in [open plans](plans/open.md). For what the home server needs in a backup or a move to another machine, see the [backup plan](plans/2026-12/27/silent-backup/plan.md).
 
 # Safety notice
 * Power Sockets have deadly voltage and should not be self altered

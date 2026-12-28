@@ -18,10 +18,10 @@ GROUPS = [
         ".config/home-automation-api/influx-read-token", ".config/home-automation-api/config.json",
         ".config/home-automation-api/zigbee-parents.json", ".config/home-automation-api/zigbee-contacts.json",
         ".config/home-automation-api/zigbee-fields.json"]),
-    ("Home API database: battery replacements, presets, commands, warnings", [".config/home-automation-api/state.db"]),
+    ("Home API database: approved phones, battery replacements, presets, commands, warnings", [".config/home-automation-api/state.db"]),
     ("Firebase: key for sending, and the file for app builds", [
-        "apps/agent-runner/private", "android/home-console/android/app/google-services.json"]),
-    ("Agent service: approved phones, keys, chats", [".config/agent-runner", ".local/state/agent-runner/agents.db"]),
+        ".config/home-automation-api/firebase-key.json", "android/home-console/android/app/google-services.json"]),
+    ("Agent service: keys, chats", [".config/agent-runner", ".local/state/agent-runner/agents.db"]),
     ("Google Drive access of rclone", [".config/rclone/rclone.conf"]),
     ("Blink sign-in", [".config/blink"]),
     ("Hue bridge user", [".python_hue"]),
