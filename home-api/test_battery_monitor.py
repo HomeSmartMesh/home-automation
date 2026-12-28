@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from battery_monitor import BatteryMonitor, CONTACT_TTL
+from battery_monitor import BatteryMonitor, CONTACT_TTL, attention
 from state import HomeState
 
 
@@ -66,3 +66,12 @@ class BatteryMonitorTest(unittest.TestCase):
         device = self.device("Bathroom hue Switch", hue)
         self.assertFalse(device["fresh"])
         self.assertEqual(device["percent"]["value"], 0)
+
+
+class AttentionTest(unittest.TestCase):
+    def test_reasons(self):
+        now, week = 10**9, 7 * 86400
+        for given, expected in (((20, None, now, now), "low"), ((21, None, now, now), None), ((5, None, None, now), "low"),
+                                ((90, None, now - week, now), "silent"), ((90, None, now - week + 1, now), None),
+                                ((None, 2.9, now, now), None), ((None, None, now, now), "unknown"), ((None, None, None, now), "silent")):
+            self.assertEqual(attention(*given), expected, given)

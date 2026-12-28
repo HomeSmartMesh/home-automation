@@ -15,7 +15,7 @@ class AlertsTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.db = alerts.connect(Path(folder.name) / "state/home.db")
+        self.db = alerts.connect(Path(folder.name) / "state.db")
         self.addCleanup(self.db.close)
         self.sent, self.works = [], True
         self.at(10)
@@ -80,18 +80,27 @@ class AlertsTest(unittest.TestCase):
             self.at(hour, minute)
             self.assertEqual(alerts.seconds_left(self.now, CONFIG), left)
 
+    def test_what_was_read_in_the_app_is_not_notified(self):
+        self.at(7)
+        self.run_once("disk")
+        self.run_once("disk")
+        with self.db:
+            self.db.execute("UPDATE warnings SET read_at=1")
+        self.at(9, 0)
+        self.assertEqual(self.run_once("disk"), [])
+
     def test_a_hiccup_leaves_nothing(self):
         self.run_once("DOWN")
         self.run_once()
         self.assertEqual(self.states(), [])
 
-    def test_a_warning_ends_after_its_quiet_days_and_can_be_new_again(self):
+    def test_a_warning_ends_after_a_day_and_can_be_new_again(self):
         self.run_once("DOWN", "battery")
         self.run_once("DOWN", "battery")
         self.run_once()
-        self.run_once(minutes=1440)
-        self.assertEqual(self.states(), ["ended", "gone"])
-        self.run_once(minutes=6 * 1440)
+        self.run_once(minutes=1435)
+        self.assertEqual(self.states(), ["gone", "gone"])
+        self.run_once()
         self.assertEqual(self.states(), ["ended", "ended"])
         self.run_once("DOWN")
         self.assertEqual(self.run_once("DOWN"), ["DOWN"])

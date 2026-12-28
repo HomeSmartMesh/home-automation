@@ -7,6 +7,16 @@ from state import device_report_time, number
 
 
 CONTACT_TTL = 7 * 86400
+LOW_PERCENT = 20
+
+
+def attention(percent, volts, last, now):
+    """Why a battery needs attention, or None. The section in the Home App and the warnings both follow this."""
+    if percent is not None and percent <= LOW_PERCENT:
+        return "low"
+    if last is None or now - last >= CONTACT_TTL:
+        return "silent"
+    return "unknown" if percent is None and volts is None else None
 
 
 class BatteryMonitor:
@@ -168,5 +178,6 @@ class BatteryMonitor:
                     "cell": cell, "cellCount": profile.get("cell_count"), "cellEvidence": profile["verification"],
                     "percent": self.observation(device, "percent"), "voltageV": self.observation(device, "voltage"),
                     "lastSeenAt": last, "fresh": live and last is not None and 0 <= now - last < CONTACT_TTL,
+                    "attention": attention(self.read(device, "percent")[0], self.read(device, "voltage")[0], last, now),
                 })
         return {"available": bool(self.inventory), "rooms": self.inventory.get("room_order", []), "devices": result}

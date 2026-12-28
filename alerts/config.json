@@ -6,6 +6,5 @@
   "notify": ["~/.local/bin/agent", "notify"],
   "from_hour": 9,
   "to_hour": 21,
-  "gone_days": 7,
-  "gone_days_urgent": 1
+  "gone_hours": 24
 }

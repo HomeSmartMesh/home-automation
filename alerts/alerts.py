@@ -3,8 +3,6 @@
 
 import argparse
 import json
-import os
-import sqlite3
 import subprocess
 import sys
 import time
@@ -12,38 +10,12 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DATABASE = Path("~/.local/state/home-automation/home.db").expanduser()
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT.parent / "home-api"))
+from warning_store import connect  # noqa: E402
+
+DATABASE = Path("~/.config/home-automation-api/state.db").expanduser()  # The Home API uses it too, so writes stay short.
 CHECK_TIMEOUT, NOTIFY_TIMEOUT = 60, 90
-DAY = 86400
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS warnings (
-    id INTEGER PRIMARY KEY,
-    key TEXT NOT NULL,              -- the check and its key, such as monitor/disk
-    text TEXT NOT NULL,             -- as last seen
-    urgent INTEGER NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('new', 'open', 'gone', 'ended')),
-    first_seen INTEGER NOT NULL,
-    last_seen INTEGER NOT NULL,
-    gone_since INTEGER,
-    ended_at INTEGER,
-    notified_at INTEGER             -- set once, before the notification is sent
-);
-CREATE UNIQUE INDEX IF NOT EXISTS one_current_warning ON warnings (key) WHERE state != 'ended';
-"""
-
-
-def connect(path):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    db = sqlite3.connect(path, timeout=20)
-    os.chmod(path, 0o600)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA journal_mode=WAL")
-    db.executescript(SCHEMA)
-    return db
-
-
 def expand(command):
     return [str(Path(command[0]).expanduser()), *command[1:]]
 
@@ -80,12 +52,11 @@ def update(db, results, now, config):
         for key, row in current.items():
             if key in seen or any(key.startswith(prefix) for prefix in unknown):
                 continue
-            days = config["gone_days_urgent" if row["urgent"] else "gone_days"]
             if row["state"] == "new":  # Only a hiccup.
                 db.execute("DELETE FROM warnings WHERE id=?", (row["id"],))
             elif row["state"] == "open":
                 db.execute("UPDATE warnings SET state='gone', gone_since=? WHERE id=?", (now, row["id"]))
-            elif now - row["gone_since"] >= days * DAY:
+            elif now - row["gone_since"] >= config["gone_hours"] * 3600:
                 db.execute("UPDATE warnings SET state='ended', ended_at=? WHERE id=?", (now, row["id"]))
 
 
@@ -98,9 +69,9 @@ def seconds_left(now, config):
 
 
 def announce(db, now, config, send):
-    """Notify what is open and was never notified. `send(title, text, tag, seconds)` returns False when nothing went out."""
+    """Notify what is open and was never notified nor read. `send(title, text, tag, seconds)` returns False when nothing went out."""
     left = seconds_left(now, config)
-    rows = db.execute("SELECT * FROM warnings WHERE state='open' AND notified_at IS NULL ORDER BY urgent DESC, id").fetchall()
+    rows = db.execute("SELECT * FROM warnings WHERE state='open' AND notified_at IS NULL AND read_at IS NULL ORDER BY urgent DESC, id").fetchall()
     if not left or not rows:
         return
     ids = [(row["id"],) for row in rows]
@@ -138,7 +109,7 @@ def show(db):
         return time.strftime("%d.%m. %H:%M", time.localtime(stamp)) if stamp else "-"
     for row in db.execute("SELECT * FROM warnings ORDER BY id"):
         print(f"{row['id']:>4} {row['state']:<6} first {when(row['first_seen'])}  last {when(row['last_seen'])}  "
-              f"notified {when(row['notified_at'])}  {'urgent  ' if row['urgent'] else ''}{row['text']}")
+              f"notified {when(row['notified_at'])}  read {when(row['read_at'])}  {'urgent  ' if row['urgent'] else ''}{row['text']}")
 
 
 def main():

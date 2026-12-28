@@ -57,16 +57,18 @@ def services(limits, states, restarts, probes, now):
 
 def home(limits, expected, broker, health, batteries, now):
     """The problems of the home, and the kinds that cannot be seen at the moment."""
-    found, silent = [], []
+    found = []
+    silent = [device for device in health["devices"] if device.get("lastSeenAt") and device["name"] not in expected
+              and now - device["lastSeenAt"] > limits["silent_hours"] * 3600]
     for device in batteries["devices"]:
-        percent = device["percent"]["value"]
-        # Each recorded battery has its own key, so a new battery that runs low is a new problem.
-        changed = next((change for change in device.get("changes", []) if change["status"] == "recorded"), None)
-        if changed and (device["percent"].get("observedAt") or 0) < changed["effectiveAt"]:
-            continue  # The value is from the old battery.
-        if percent is not None and percent <= limits["battery_percent"] and device["name"] not in expected:
-            found.append(problem("battery:" + device["id"] + (":" + changed["id"] if changed else ""),
-                                 f"The battery of {device['name']} is low, {percent:g}%"))
+        reason, name = device["attention"], device["name"]
+        if reason == "silent" and device["id"] in [other["id"] for other in silent]:
+            continue  # It has its own problem below.
+        if reason:
+            found.append(problem("battery:" + device["id"], {
+                "low": f"The battery of {name} is low, {device['percent']['value'] or 0:g}%",
+                "silent": f"{name} has not reported for a week, check its battery",
+                "unknown": f"{name} reports no battery level"}[reason]))
     if not broker:
         return found + [problem("mqtt", "The Home API has no connection to MQTT", True)], DEVICE_KEYS
     if health["bridge"] == "offline":
@@ -75,9 +77,6 @@ def home(limits, expected, broker, health, batteries, now):
         if (device.get("radiatorHealth") or {}).get("alert"):
             found.append(problem("radiator:" + device["id"],
                                  f"The radiator of {device['name']} is hot although its valve should be closed", True))
-        seen = device.get("lastSeenAt")
-        if seen and device["name"] not in expected and now - seen > limits["silent_hours"] * 3600:
-            silent.append(device)
     if len(silent) >= limits["silent_together"]:
         found.append(problem("devices", f"{len(silent)} Zigbee devices are silent: " + ", ".join(d["name"] for d in silent), True))
         return found, ["device:"]

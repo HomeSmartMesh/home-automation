@@ -15,16 +15,16 @@ def device(name, age=0, alert=None):
 
 def home(devices=(), batteries=(), broker=True, bridge="online"):
     found, unknown = check.home(LIMITS, {"old valve": "no batteries"}, broker, {"bridge": bridge, "devices": devices},
-                                {"devices": [{"id": n, "name": n, "percent": {"value": p}} for n, p in batteries]}, NOW)
+                                {"devices": [{"id": n, "name": n, "percent": {"value": 5}, "attention": a} for n, a in batteries]}, NOW)
     return {p["key"]: p["urgent"] for p in found}, unknown
 
 
 class HomeTest(unittest.TestCase):
     def test_all_is_well(self):
-        self.assertEqual(home([device("window", 3600)], [("window", 40), ("new", None)]), ({}, []))
+        self.assertEqual(home([device("window", 3600)], [("window", None)]), ({}, []))
 
     def test_one_silent_device_and_a_low_battery_are_not_urgent(self):
-        self.assertEqual(home([device("window", 90000), device("old valve", 90000)], [("window", 5), ("old valve", 1)])[0],
+        self.assertEqual(home([device("window", 90000), device("old valve", 90000)], [("window", "low")])[0],
                          {"device:window": False, "battery:window": False})
 
     def test_many_silent_devices_are_one_urgent_problem(self):
@@ -38,17 +38,11 @@ class HomeTest(unittest.TestCase):
         self.assertEqual(home([device("window", 90000)], broker=False)[0], {"mqtt": True})
 
 
-    def test_a_new_battery_is_a_new_problem_once_it_reports(self):
-        def key(observed, *changes):
-            found, _ = check.home(LIMITS, {}, True, {"bridge": "online", "devices": []}, {"devices": [
-                {"id": "x", "name": "x", "percent": {"value": 5, "observedAt": observed}, "changes": list(changes)}]}, NOW)
-            return [p["key"] for p in found]
-        old, new = ({"id": id, "status": "recorded", "effectiveAt": at} for id, at in (("old", NOW - 900), ("new", NOW - 100)))
-        self.assertEqual(key(NOW - 500), ["battery:x"])
-        self.assertEqual(key(NOW - 500, old), ["battery:x:old"])
-        self.assertEqual(key(NOW - 500, new, old), [])
-        self.assertEqual(key(NOW, {**new, "status": "candidate"}, old), ["battery:x:old"])
-        self.assertEqual(key(NOW, new, old), ["battery:x:new"])
+    def test_a_battery_follows_the_attention_of_the_home_api(self):
+        self.assertEqual(home(batteries=[("a", "low"), ("b", "silent"), ("c", "unknown"), ("old valve", "silent"), ("d", None)])[0],
+                         {"battery:a": False, "battery:b": False, "battery:c": False, "battery:old valve": False})
+        self.assertEqual(home([device("window", 700000)], [("window", "silent")])[0], {"device:window": False})
+        self.assertEqual(home([device("window", 700000)], [("window", "low")])[0], {"battery:window": False, "device:window": False})
 
 
 class ServicesTest(unittest.TestCase):

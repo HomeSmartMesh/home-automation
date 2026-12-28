@@ -26,6 +26,7 @@ from socket_history import HISTORY_PERIODS, SocketHistory
 from room_history import RoomHistory
 from service_health import ServiceHealth
 from state import HomeState, RequestError
+from warning_store import WarningStore
 from window_drops import WindowDrops
 from zigbee_health import ZigbeeHealth
 from zigbee_join import ZigbeeJoin
@@ -108,13 +109,17 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == PREFIX + "/health":
                 self.json_response(200, {"brokerConnected": state.broker_connected()})
             elif method == "GET" and path == PREFIX + "/state":
-                self.json_response(200, {**state.snapshot(principal), "app": app_release(self.server.app_release_path)})
+                self.json_response(200, {
+                    **state.snapshot(principal), "app": app_release(self.server.app_release_path),
+                    "unreadWarnings": self.server.warning_store.unread(),
+                })
             elif method == "GET" and path == PREFIX + "/device-health":
                 snapshot = self.server.device_health.snapshot(state.broker_connected(), state.zigbee_healthy)
                 snapshot["join"] = self.server.zigbee_join.snapshot()
                 self.json_response(200, self.server.radiators.attach(snapshot))
             elif method == "GET" and path == PREFIX + "/warnings":
-                self.json_response(200, self.server.window_drops.snapshot())
+                self.json_response(200, {**self.server.window_drops.snapshot(),
+                                         "warnings": self.server.warning_store.snapshot()})
             elif method == "GET" and path == PREFIX + "/services":
                 if self.server.service_health is None:
                     raise RequestError(404, "Service diagnostics are disabled")
@@ -156,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
                 PREFIX + "/heating/recovery", PREFIX + "/sockets/commands", PREFIX + "/batteries/changes",
                 PREFIX + "/device-health/scan", PREFIX + "/device-health/interview",
                 PREFIX + "/device-health/configure", PREFIX + "/device-health/join",
-                PREFIX + "/device-health/join/close",
+                PREFIX + "/device-health/join/close", PREFIX + "/warnings/read",
             ):
                 self.authorize_write()
                 if self.headers.get_content_type() != "application/json":
@@ -185,6 +190,11 @@ class Handler(BaseHTTPRequestHandler):
                         self.json_response(200, self.server.valve_recovery.submit(body))
                 elif path == PREFIX + "/batteries/changes":
                     self.json_response(200, self.server.battery_changes.submit(body))
+                elif path == PREFIX + "/warnings/read":
+                    ids = body.get("ids") if isinstance(body, dict) and set(body) == {"ids"} else None
+                    if not isinstance(ids, list) or not all(type(id) is int and 0 < id < 2**53 for id in ids):
+                        raise RequestError(400, "Expected warning ids")
+                    self.json_response(200, self.server.warning_store.mark_read(ids))
                 elif path == PREFIX + "/device-health/scan":
                     if body != {}:
                         raise RequestError(400, "Expected an empty scan request")
@@ -437,6 +447,7 @@ def main():
         server.valve_recovery = recovery
         server.radiators = radiators
         server.room_history = RoomHistory(state, config.get("socket_history"), influx_token)
+        server.warning_store = WarningStore(args.database)
         server.window_drops = WindowDrops(
             config.get("window_temperature_sensors"), state.aperture_rooms,
             {room["id"]: room["name"] for room in state.heating_by_id.values()},

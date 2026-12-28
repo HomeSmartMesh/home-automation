@@ -20,8 +20,7 @@ Sizes and paths were read on silent on 2026-12-27. This page names where secrets
 | Zigbee network | `~/.local/share/zigbee2mqtt-staging/2.14.4/live-data`: `configuration.yaml`, `coordinator_backup.json`, `database.db`, `state.json`, `external_converters/`, `external_extensions/`. **Secret**, about 0.2 MB without `log/` | Every Zigbee device has to be paired and named again |
 | App signing key | `~/.android/debug.keystore`. **Secret** | Phones refuse the next Home App update. The app has to be uninstalled first |
 | Certificate authority of the gateway | `~/.local/share/home-console-ingress/caddy/pki`. **Secret** | The Home App and browsers stop trusting the Home API until they get a new certificate |
-| Home API database | `~/.config/home-automation-api/state.db`, about 4 MB with its write-ahead log | Battery replacement history, presets and command history are lost |
-| Home automation database | `~/.local/state/home-automation/home.db` | The warnings are forgotten, and each open one is notified once more |
+| Home API database | `~/.config/home-automation-api/state.db`, about 4 MB with its write-ahead log | Battery replacement history, presets, command history and warnings are lost |
 | Sensor history | `/var/lib/influxdb` | See [Sensor history](#sensor-history) |
 | Thread network, retired | `/var/backups/silent-thread.*`, root only. **Secret** | The old Thread network cannot be revived |
 

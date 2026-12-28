@@ -10,7 +10,7 @@ used:
     - home-mcp: lets agents see and control the home, over home-api
     - home-web: heating and switches in the browser
     - monitor: checks of the home and its services, run by alerts and by a timer of agent-runner
-    - alerts: keeps the warnings in SQLite and notifies each of them once
+    - alerts: keeps the warnings in the database of home-api and notifies each of them once
     - influxdb: 
     - mosquitto: eclipse-mosquitto
 

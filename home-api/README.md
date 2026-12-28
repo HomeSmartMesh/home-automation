@@ -49,9 +49,13 @@ Each heating room also exposes `valveDemandPct`. It comes from an unsolicited Eu
 
 The Hue reader uses the existing paired bridge credential from the path in `HOME_API_HUE_PAIRING_FILE` and bridge IP in `HOME_API_HUE_BRIDGE`. The API talks to the paired bridge directly for app commands. The existing worker continues handling wall switches and their automation. Device metadata uses a valid gateway `last_seen` timestamp when available, otherwise a live reception time or unknown time on a retained-only reading. Hue shows bridge check time rather than a device timestamp.
 
+## Warnings
+
+`GET /api/home/v1/warnings` returns the window warnings in `events` and all others in `warnings`, each with `present` and `read`. `POST /api/home/v1/warnings/read` with `{"ids": [1, 2]}` marks them as read, for all phones. `GET /api/home/v1/state` carries the number of unread ones as `unreadWarnings`. The table `warnings` is in the SQLite database of this service, [alerts](../alerts/README.md) fills it and `warning_store.py` reads it.
+
 ## Batteries
 
-`GET /api/home/v1/batteries` returns the configured battery devices, room order, replacement metadata, last contact and separate percentage and voltage observations. Missing readings are null. Zigbee payloads can repeat cached fields, so battery timestamps mark when the API first observed that value. Hue battery timestamps record when the API first saw that bridge value. Hue device contact uses the accessory event timestamp. Devices are marked recent for up to seven days while their transport reports connectivity.
+`GET /api/home/v1/batteries` returns the configured battery devices, room order, replacement metadata, last contact and separate percentage and voltage observations. Missing readings are null. Zigbee payloads can repeat cached fields, so battery timestamps mark when the API first observed that value. Hue battery timestamps record when the API first saw that bridge value. Hue device contact uses the accessory event timestamp. Devices are marked recent for up to seven days while their transport reports connectivity. `attention` says why a battery needs attention: `low` at 20% or below, `silent` after seven days without contact, `unknown` without any reading, otherwise null. The section in the Home App and the [warnings](../alerts/README.md) both follow it.
 
 Maintain installation metadata in `battery-inventory.yaml`. The Silent runtime uses a copy beside `config.json` if present, or the inventory packaged with the service. When refreshing an existing runtime, install the pinned PyYAML dependency from your verified wheel directory into the service venv before running `user/update-lighting.sh --refresh`.
 

@@ -14,9 +14,9 @@
 | MQTT or Zigbee is offline, or many devices are silent together | Yes |
 | A radiator is hot although its valve should be closed | Yes |
 | The disk or the memory is nearly full | Yes |
-| One device is silent, or a battery is low | No |
+| One device is silent, or a battery needs attention | No |
 | Updates wait for a restart of the server | No |
 
-`config.json` holds the limits, and in `expected_silent` the devices that are silent on purpose, each with the reason. The services come from [service_health.py](../home-api/service_health.py) and from `EXTRA_SERVICES` in `check.py`, and device data from the running Home API.
+The Home API decides which batteries need attention, see [Batteries](../home-api/README.md#batteries). `config.json` holds the other limits, and in `expected_silent` the devices that are silent on purpose, each with the reason. The services come from [service_health.py](../home-api/service_health.py) and from `EXTRA_SERVICES` in `check.py`, and device data from the running Home API.
 
 Tests: `python3 -m unittest` in this folder.
