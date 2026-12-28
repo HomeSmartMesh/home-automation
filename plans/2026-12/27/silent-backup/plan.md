@@ -9,6 +9,23 @@ This plan has two parts that can be done separately:
 1. **Machine bundle**: small files that make a new machine behave like silent. About 10 MB without old logs.
 2. **Sensor history**: InfluxDB, 3.4 GB on disk. Exported to Parquet, 1.3 GB. The owner copies it to OneDrive.
 
+## Where the backups are
+
+As of 2026-12-28, in the owner's private Google Drive. Each copy was made by hand, and none is scheduled.
+
+| Backup | Place in Drive | Holds | Renew it |
+| --- | --- | --- | --- |
+| `silent-secrets-<date>.zip`, encrypted by the owner, who keeps the password | `Projects/home-automation/silent` | App signing key, certificate authority of the gateway, Home API configuration and database, Firebase files, agent service, sign-ins for Drive, Blink, Hue, Influx and the photo page, SSH keys of silent, Telegraf configuration | After a key or sign-in changes, and now and then for the Home API database |
+| `zigbee2mqtt-silent-<date>.zip`, not encrypted | `Projects/home-automation/zigbee/backups` | Zigbee network key, devices, names and extensions | After a device is added, removed or renamed |
+
+Not in either zip: the retired Thread network, `grafana.ini`, `grafana.db`, `/etc/sudoers.d`, the service definitions and the remaining system settings of the tables below. The sensor history is separate, see [Sensor history](#sensor-history).
+
+**Make a new secrets zip:** run [make_secrets_zip.py](make_secrets_zip.py) on silent with `python3`. It writes `~/backups/secrets/silent-secrets-<date>.zip`, not encrypted, and reads every file back to compare it. It doesn't need root. The owner encrypts the zip and puts it in Drive.
+
+**Restore the secrets:** the `README.txt` in the zip lists every file. `home/` is the home folder on silent and `etc/` is `/etc`. Put each file back in its place, with rights 600 for secrets and 700 for `~/.ssh`, then restart its service. For the two databases, `state.db` and `agents.db`, stop the service first and delete old `-wal` and `-shm` files. Restore the signing key before the first app build, because the build tools create a new one when it is missing.
+
+**Restore Zigbee:** see [Moving to another machine](#moving-to-another-machine). No restore has been tested.
+
 ## Machine bundle
 
 Sizes and paths were read on silent on 2026-12-27. This page names where secrets are. Their values never go into git, so the bundle must be encrypted before it leaves silent.
@@ -132,13 +149,13 @@ Still open:
 
 1. Keep every reading, or thin out old socket readings. Proposed: keep everything, because it is small.
 2. Whether the `telegraf` history can be dropped. Proposed: yes.
-3. Where the encryption password of the machine bundle is kept.
+3. Whether to back up the retired Thread network, Grafana and the other files that need root.
 
 ## Steps
 
 1. Done: Zigbee2MQTT backup in Google Drive.
 2. Done: history exported by month and compared with InfluxDB. The owner copies it to OneDrive.
-3. Take one manual copy of the rest of the "cannot be recreated" table. It is small and removes the largest risk.
+3. Done, except the retired Thread network: one manual copy of the rest of the "cannot be recreated" table, in the [secrets zip](#where-the-backups-are).
 4. Write the bundle script and its timer, and add the check to the monitor.
 5. Take one `influx backup` and restore it on another computer.
 6. Rehearse the move on a spare machine or a virtual one, without the Zigbee stick.
