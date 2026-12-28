@@ -26,8 +26,9 @@ As of 2026-12-28, in the owner's private Google Drive. Each copy was made by han
 | --- | --- | --- | --- |
 | `silent-secrets-<date>.zip`, encrypted by the owner, who keeps the password | `Projects/home-automation/silent` | App signing key, certificate authority of the gateway, Home API configuration and database, Firebase files, agent service, sign-ins for Drive, Blink, Hue, Influx and the photo page, SSH keys of silent, Telegraf configuration | After a key or sign-in changes, and now and then for the Home API database |
 | `zigbee2mqtt-silent-<date>.zip`, not encrypted | `Projects/home-automation/zigbee/backups` | Zigbee network key, devices, names and extensions | After a device is added, removed or renamed |
+| `server-files-<date>`, a plain folder without secrets | `Projects/home-automation/silent` | Files of silent that are in no repository: service definitions, the start page, the patch to Zigbee2MQTT, MQTT broker settings, the `sudo` rule of the agents | After one of them changes |
 
-Not in either zip: the retired Thread network, `grafana.ini`, `grafana.db`, `/etc/sudoers.d`, the service definitions and the remaining system settings of the tables below. The sensor history is separate, see [Sensor history](#sensor-history).
+In none of them: the retired Thread network, `grafana.ini`, `grafana.db`, and two older files in `/etc/sudoers.d`. The sensor history is separate, see [Sensor history](#sensor-history).
 
 **Make a new secrets zip:** run [make_secrets_zip.py](make_secrets_zip.py) on silent with `python3`. It writes `~/backups/secrets/silent-secrets-<date>.zip`, not encrypted, and reads every file back to compare it. It doesn't need root. The owner encrypts the zip and puts it in Drive.
 

@@ -13,3 +13,5 @@ Status: Open
 2026-12-28, later: Secrets zip made on silent with [make_secrets_zip.py](make_secrets_zip.py), 41 files and a README. All files matched after reading them back, both databases passed SQLite's integrity check, and the signing key in the zip has the certificate of the released app. The owner encrypted it and put it in Google Drive, `Projects/home-automation/silent`. In that copy all 42 files are marked as encrypted. Opening it with the password and a restore have not been tested. The unencrypted zip is still in `~/backups/secrets` on silent.
 
 2026-12-28, evening: The owner approved deleting the unencrypted zip on silent. Not done yet, because silent wasn't reachable from the owner's PC.
+
+2026-12-28, evening: Compared silent with GitHub. Every checkout is committed and pushed. The files that are in no repository are now in Google Drive, `Projects/home-automation/silent/server-files-2026-12-28`.
