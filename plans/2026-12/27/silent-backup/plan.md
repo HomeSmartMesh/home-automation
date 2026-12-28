@@ -139,7 +139,7 @@ Cost does not decide this, because every option is cents a month. **Decided:** O
 
 If the stick is broken, a new stick of the same family takes over the network with `./z2m coordinator restore`. This has not been tried here.
 
-The WireGuard configuration was not found on silent, so the VPN probably ends on another device. Record where, because that device needs a backup too.
+The VPN doesn't depend on silent. The WireGuard server is the home router, a Telekom Speedport Smart 4, as found on 2026-12-28 in the work on the app's VPN. Profiles for new computers and phones are made there. Whether the router's settings can be backed up has not been checked.
 
 ## Decisions for the owner
 
