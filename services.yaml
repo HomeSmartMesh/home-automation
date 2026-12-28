@@ -9,7 +9,8 @@ used:
     - home-api-gateway: the secure LAN entrance to home-api
     - home-mcp: lets agents see and control the home, over home-api
     - home-web: heating and switches in the browser
-    - monitor: checks of the home and its services, run by a timer of agent-runner
+    - monitor: checks of the home and its services, run by alerts and by a timer of agent-runner
+    - alerts: keeps the warnings in SQLite and notifies each of them once
     - influxdb: 
     - mosquitto: eclipse-mosquitto
 

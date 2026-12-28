@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep the warnings of the home and notify each of them once
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Nice=10
+TimeoutStartSec=240
+ExecStart=%h/raspi/alerts/alerts.py run

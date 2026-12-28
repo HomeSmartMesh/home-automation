@@ -38,6 +38,19 @@ class HomeTest(unittest.TestCase):
         self.assertEqual(home([device("window", 90000)], broker=False)[0], {"mqtt": True})
 
 
+    def test_a_new_battery_is_a_new_problem_once_it_reports(self):
+        def key(observed, *changes):
+            found, _ = check.home(LIMITS, {}, True, {"bridge": "online", "devices": []}, {"devices": [
+                {"id": "x", "name": "x", "percent": {"value": 5, "observedAt": observed}, "changes": list(changes)}]}, NOW)
+            return [p["key"] for p in found]
+        old, new = ({"id": id, "status": "recorded", "effectiveAt": at} for id, at in (("old", NOW - 900), ("new", NOW - 100)))
+        self.assertEqual(key(NOW - 500), ["battery:x"])
+        self.assertEqual(key(NOW - 500, old), ["battery:x:old"])
+        self.assertEqual(key(NOW - 500, new, old), [])
+        self.assertEqual(key(NOW, {**new, "status": "candidate"}, old), ["battery:x:old"])
+        self.assertEqual(key(NOW, new, old), ["battery:x:new"])
+
+
 class ServicesTest(unittest.TestCase):
     def test_stopped_looping_and_not_answering(self):
         states = {unit: {"ActiveState": "active"} for unit in check.service_health.SERVICES}

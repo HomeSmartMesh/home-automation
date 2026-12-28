@@ -60,8 +60,13 @@ def home(limits, expected, broker, health, batteries, now):
     found, silent = [], []
     for device in batteries["devices"]:
         percent = device["percent"]["value"]
+        # Each recorded battery has its own key, so a new battery that runs low is a new problem.
+        changed = next((change for change in device.get("changes", []) if change["status"] == "recorded"), None)
+        if changed and (device["percent"].get("observedAt") or 0) < changed["effectiveAt"]:
+            continue  # The value is from the old battery.
         if percent is not None and percent <= limits["battery_percent"] and device["name"] not in expected:
-            found.append(problem("battery:" + device["id"], f"The battery of {device['name']} is low, {percent:g}%"))
+            found.append(problem("battery:" + device["id"] + (":" + changed["id"] if changed else ""),
+                                 f"The battery of {device['name']} is low, {percent:g}%"))
     if not broker:
         return found + [problem("mqtt", "The Home API has no connection to MQTT", True)], DEVICE_KEYS
     if health["bridge"] == "offline":

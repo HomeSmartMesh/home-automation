@@ -21,6 +21,7 @@ Sizes and paths were read on silent on 2026-12-27. This page names where secrets
 | App signing key | `~/.android/debug.keystore`. **Secret** | Phones refuse the next Home App update. The app has to be uninstalled first |
 | Certificate authority of the gateway | `~/.local/share/home-console-ingress/caddy/pki`. **Secret** | The Home App and browsers stop trusting the Home API until they get a new certificate |
 | Home API database | `~/.config/home-automation-api/state.db`, about 4 MB with its write-ahead log | Battery replacement history, presets and command history are lost |
+| Home automation database | `~/.local/state/home-automation/home.db` | The warnings are forgotten, and each open one is notified once more |
 | Sensor history | `/var/lib/influxdb` | See [Sensor history](#sensor-history) |
 | Thread network, retired | `/var/backups/silent-thread.*`, root only. **Secret** | The old Thread network cannot be revived |
 
