@@ -17,9 +17,11 @@ Rules of the owner, 2026-12-28:
 1. The Home API collects what the devices report, and systemd knows the services.
 2. The timer `home-alerts` starts `alerts.py run` every 5 minutes. It runs the checks in `config.json`: [the monitor](../monitor), and `agent problems` for an ending sign-in of the agents.
 3. The table `warnings` is updated with what the checks see.
-4. Open warnings that were never notified or read go out through `agent notify` of [agent-runner](https://github.com/VectorMind/agent-runner), which only lends its Firebase key and its list of phones. Several at once are one notification.
+4. Open warnings that were never notified or read go out through [notify.py](../home-api/README.md#devices-and-notifications). Several at once are one notification.
 
-agent-runner also refuses to send outside the hours. It runs the monitor on its own as well, and starts an agent for an urgent problem. That sends no notification. The answer is in the Agents tab.
+`notify.py` also refuses to send outside the hours.
+
+This is the only place that runs the checks and remembers what they found. Others read it: `alerts.py problems` prints the open warnings as JSON, with an `id` that stays the same until a warning has ended. It fails when the last run is older than 15 minutes. [agent-runner](https://github.com/VectorMind/agent-runner) reads it every 5 minutes and starts an agent for an urgent warning with a new id. That sends no notification. The answer is in the Agents tab.
 
 ## The table
 
@@ -40,6 +42,7 @@ The warnings about open windows in the same list come from the sensor history. T
 
 ```sh
 ~/raspi/alerts/alerts.py list          # all warnings and when each was notified
+~/raspi/alerts/alerts.py problems      # the open ones, for other programs
 journalctl --user -u home-alerts       # the runs
 systemctl --user stop home-alerts.timer
 sh ~/raspi/alerts/user/install.sh      # installs or updates the timer

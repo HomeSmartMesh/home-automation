@@ -33,7 +33,7 @@ If a future rollout sets `HOME_API_WRITE_TOKEN`, command requests must carry `Au
 
 Silent runs `home-api.service` and `home-api-gateway.service` as systemd user services. The API remains on loopback. Caddy 2.11.9 serves `https://10.0.0.91:8443/api/home/v1/` only on the home subnet and renews its internal TLS certificate. The existing HTTP web services keep their listeners.
 
-The gateway also serves `/api/agents/v1/`, the chat with the agents on Silent, for the Agents tab of the Home App, to the home subnet and the VPN. The agents have full access, so [agent-runner](https://github.com/VectorMind/agent-runner) lets in only phones that the owner approved with `agent device approve`. Each phone signs in with a key from its own secure hardware.
+The gateway also sends `/api/agents/v1/`, the chat with the agents on Silent, to the Home API. See [Devices and notifications](#devices-and-notifications).
 
 Verify the Caddy Linux binary against the [official release checksums](https://github.com/caddyserver/caddy/releases/tag/v2.11.9). Download the pinned dependency wheels from `requirements.txt`, then run `sh user/install.sh /path/to/verified/caddy /path/to/wheels` with the Silent user's systemd manager available. Existing live configuration and CA storage are preserved on reruns. The API defaults to read-only. Plan IP changes with the router's DHCP reservation.
 
@@ -48,6 +48,36 @@ Silent sets `heating_target_source` to `eurotronic_display` for all its rooms. T
 Each heating room also exposes `valveDemandPct`. It comes from an unsolicited Eurotronic `pIHeatingDemand` observation on `<zigbee_base_topic>/valve-diagnostics/<room-id>/heating_demand`. It represents the valve's requested opening from 0 to 100%. An unknown value remains null. Other thermostat attributes cannot refresh this reading's timestamp.
 
 The Hue reader uses the existing paired bridge credential from the path in `HOME_API_HUE_PAIRING_FILE` and bridge IP in `HOME_API_HUE_BRIDGE`. The API talks to the paired bridge directly for app commands. The existing worker continues handling wall switches and their automation. Device metadata uses a valid gateway `last_seen` timestamp when available, otherwise a live reception time or unknown time on a retained-only reading. Hue shows bridge check time rather than a device timestamp.
+
+## Devices and notifications
+
+The Home API is the one place that knows devices, keys and roles. They are in the table `devices` of its SQLite database. SSH and programs on Silent itself are not limited.
+
+A phone makes a key in its own secure hardware, and shows a code. The owner approves it on Silent:
+
+```sh
+~/raspi/home-api/devices.py approve ABCD-EFGH-JKLM --name my-phone   # --role user, otherwise admin
+~/raspi/home-api/devices.py list
+~/raspi/home-api/devices.py remove my-phone
+```
+
+| Role | May |
+| --- | --- |
+| `admin` | Chat with the agents, and gets notifications |
+| `user` | Sign in. Nothing more yet |
+
+Reading the home and its light, heating and socket commands still need no key, because the web pages and the tablet have none. [Open in the plan of the app](https://github.com/HomeSmartMesh/home-console/blob/main/plans/2026-12/27/app-next/plan.md#device-keys-and-roles-for-the-whole-app)
+
+| Call | Does |
+| --- | --- |
+| `POST /devices/hello` | Body `{"key", "model"}` with the public key of the device, P-256, X.509 DER in base64. Returns `{"approved": false}`, and the device then waits 15 minutes for the owner, or `{"approved": true, "nonce"}` |
+| `POST /devices/login` | Body `{"nonce", "signature"}`, the signature in base64, ECDSA with SHA-256 in DER, over the text `agent-runner sign-in v1`, a line feed and the nonce. Returns `{"session", "seconds"}`. The session is the bearer key for the other calls. Sign in again after a 401 |
+| `POST /devices/push` | With a session. Body `{"token"}` with the Firebase token of the device. Send it after each start of the app and when Firebase changes it |
+| Any other below `/api/agents/v1` | With a session and the role `admin`. The Home API passes it on to agent-runner, which keeps the chats and [describes the calls](https://github.com/VectorMind/agent-runner/blob/main/api.md). `agents` in `config.json` names its port and key |
+
+The device calls work below `/api/home/v1` and, for installed apps, below `/api/agents/v1`. The code of a device is the first 12 characters of the base32 SHA-256 of its public key, as `ABCD-EFGH-JKLM`. A device computes it itself, and never shows one it was sent. A nonce works once and for a minute, a session for an hour. Sessions end when the service restarts.
+
+`notify.py "Title" "Text"` is the only way from Silent to the phones, for the warnings and for the agents. It sends to approved devices with the role `admin` through Firebase Cloud Messaging, so it arrives without a connection to Silent, and Google sees the text. Its hours are in `alerts/config.json`. It runs as a program and not as a call to the service, so that a warning about the Home API itself gets through. The channel is `answers`. With `--conversation` the data holds `conversation`, and a tap opens that chat. `--check` lets Firebase check everything without sending. The key of the Firebase service account is `~/.config/home-automation-api/firebase-key.json`, secret.
 
 ## Warnings
 

@@ -1,6 +1,6 @@
 # Checks of the home
 
-`check.py` looks once at the home and its server and prints the problems as JSON. It changes nothing and keeps nothing. Whoever runs it decides what to do with a problem. On the home server two timers run it every 5 minutes: `home-alerts` [notifies each warning once](../alerts/README.md), and `agent-watch` of agent-runner starts an agent for an urgent problem.
+`check.py` looks once at the home and its server and prints the problems as JSON. It changes nothing and keeps nothing. Whoever runs it decides what to do with a problem. On the home server the timer `home-alerts` runs it every 5 minutes, and [keeps and notifies the warnings](../alerts/README.md). All scripted checks of the home belong here, also those that start an agent.
 
 ```json
 {"problems": [{"key": "device:0x00", "text": "bedroom window is silent since 27.12. 08:10", "urgent": false}], "unknown": []}
