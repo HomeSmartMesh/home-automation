@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS warnings (
     notified_at INTEGER,            -- set once, before the notification is sent
     read_at INTEGER                 -- when the list with it was opened in the Home App
 );
+CREATE TABLE IF NOT EXISTS warning_runs (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL);  -- the last run of the checks
 CREATE UNIQUE INDEX IF NOT EXISTS one_current_warning ON warnings (key) WHERE state != 'ended';
 """
 

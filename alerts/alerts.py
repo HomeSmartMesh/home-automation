@@ -15,7 +15,10 @@ sys.path.insert(0, str(ROOT.parent / "home-api"))
 from warning_store import connect  # noqa: E402
 
 DATABASE = Path("~/.config/home-automation-api/state.db").expanduser()  # The Home API uses it too, so writes stay short.
+STALE = 900             # seconds after which the last run is too old to say anything about now
 CHECK_TIMEOUT, NOTIFY_TIMEOUT = 60, 90
+
+
 def expand(command):
     return [str(Path(command[0]).expanduser()), *command[1:]]
 
@@ -41,6 +44,7 @@ def update(db, results, now, config):
         seen.update({f"{name}/{problem['key']}": problem for problem in result["problems"]})
         unknown += [f"{name}/{prefix}" for prefix in result["unknown"]]
     with db:
+        db.execute("INSERT INTO warning_runs (id, at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET at=excluded.at", (now,))
         current = {row["key"]: row for row in db.execute("SELECT * FROM warnings WHERE state != 'ended'")}
         for key, problem in seen.items():
             if key in current:  # The second run in a row confirms a new one.
@@ -58,6 +62,15 @@ def update(db, results, now, config):
                 db.execute("UPDATE warnings SET state='gone', gone_since=? WHERE id=?", (now, row["id"]))
             elif now - row["gone_since"] >= config["gone_hours"] * 3600:
                 db.execute("UPDATE warnings SET state='ended', ended_at=? WHERE id=?", (now, row["id"]))
+
+
+def problems(db, now):
+    """The open warnings for other programs. The id stays the same until a warning has ended."""
+    last = db.execute("SELECT at FROM warning_runs").fetchone()
+    if not last or now - last["at"] > STALE:
+        raise SystemExit("The checks of the home have not run for " + (f"{(now - last['at']) // 60} minutes" if last else "a while"))
+    return [{"id": row["id"], "text": row["text"], "urgent": bool(row["urgent"])}
+            for row in db.execute("SELECT * FROM warnings WHERE state='open' ORDER BY urgent DESC, id")]
 
 
 def seconds_left(now, config):
@@ -114,12 +127,15 @@ def show(db):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("run", "list"), help="run the checks once, or list the warnings")
+    parser.add_argument("action", choices=("run", "list", "problems"),
+                        help="run the checks once, list all warnings, or print the open ones as JSON")
     parser.add_argument("--database", type=Path, default=DATABASE)
     args = parser.parse_args()
     db = connect(args.database)
     if args.action == "list":
         return show(db)
+    if args.action == "problems":
+        return print(json.dumps({"problems": problems(db, int(time.time()))}, indent=2))
     config = json.loads((ROOT / "config.json").read_text())
     results = {name: run_check(command) for name, command in config["checks"].items()}
     update(db, results, int(time.time()), config)

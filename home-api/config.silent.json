@@ -1,6 +1,7 @@
 {
   "broker": "127.0.0.1",
   "port": 1883,
+  "agents": {"port": 8095, "key_file": "~/.config/agent-runner/app.key"},
   "client_id": "home-automation-api",
   "listen_port": 8077,
   "allow_writes": false,

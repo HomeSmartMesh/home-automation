@@ -3,7 +3,7 @@
     "monitor": ["~/raspi/monitor/check.py"],
     "agents": ["~/.local/bin/agent", "problems"]
   },
-  "notify": ["~/.local/bin/agent", "notify"],
+  "notify": ["~/raspi/home-api/notify.py"],
   "from_hour": 9,
   "to_hour": 21,
   "gone_hours": 24

@@ -8,22 +8,15 @@ https://10.0.0.91:8443 {
 	bind 10.0.0.91
 	tls internal
 
+	# The agents can do anything on Silent. The Home API passes their chat on only for approved devices with the role admin.
 	@api {
 		remote_ip 10.0.0.0/24 10.200.200.0/24
-		path /api/home/v1/*
+		path /api/home/v1/* /api/agents/v1/*
 	}
 	handle @api {
 		reverse_proxy 127.0.0.1:8077
 	}
 
-	# The agents can do anything on Silent. The agent service itself lets in only approved phones, by their own key.
-	@agents {
-		remote_ip 10.0.0.0/24 10.200.200.0/24
-		path /api/agents/v1/*
-	}
-	handle @agents {
-		reverse_proxy 127.0.0.1:8095
-	}
 	# New versions of the Home App, published by its build. The APK holds no secrets, and Android checks its signature.
 	@app {
 		remote_ip 10.0.0.0/24 10.200.200.0/24

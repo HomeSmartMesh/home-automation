@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""The devices that sign in with their own key, and their role. The server and this command line share one table.
+
+A phone makes its key in its secure hardware. Only the public half ever comes here. See README.md.
+"""
+
+import argparse
+import base64
+import hashlib
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+from contextlib import closing
+from pathlib import Path
+
+DATABASE = Path("~/.config/home-automation-api/state.db").expanduser()
+ROLES = ("admin", "user")
+# A P-256 public key as Android and OpenSSL encode it is this header and the 64 bytes of the point.
+HEADER = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
+OPENSSL = shutil.which("openssl") or "/usr/bin/openssl"
+PURPOSE = "agent-runner sign-in v1"     # Installed apps sign this text, so it keeps the name of its first owner.
+PENDING_SECONDS, PENDING_MOST = 900, 20
+NONCE_SECONDS, NONCES_MOST = 60, 200
+SESSION_SECONDS = 3600
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS devices (
+    id TEXT PRIMARY KEY,            -- SHA-256 of the public key
+    key TEXT NOT NULL,              -- the public key, X.509 DER in base64
+    model TEXT NOT NULL,
+    seen_at INTEGER NOT NULL,       -- when it last asked to sign in
+    approved_at INTEGER,            -- NULL while it waits for the owner
+    name TEXT UNIQUE,
+    role TEXT CHECK (role IN ('admin', 'user')),
+    push_token TEXT                 -- where Firebase reaches it
+);
+"""
+
+
+def device_id(key):
+    return hashlib.sha256(key).hexdigest()
+
+
+def code(key):
+    """What the phone shows and the owner types: 60 bits of the hash of the key."""
+    text = base64.b32encode(hashlib.sha256(key).digest()).decode()[:12]
+    return "-".join((text[:4], text[4:8], text[8:]))
+
+
+def decode_key(text):
+    try:
+        key = base64.b64decode(text, validate=True)
+    except (TypeError, ValueError):
+        key = b""
+    if len(key) != len(HEADER) + 64 or not key.startswith(HEADER):
+        raise ValueError("Not a P-256 public key")
+    return key
+
+
+def signed_by(key, message, signature):
+    """OpenSSL does the check, so that no package is needed."""
+    pem = "-----BEGIN PUBLIC KEY-----\n" + base64.encodebytes(key).decode() + "-----END PUBLIC KEY-----\n"
+    with tempfile.TemporaryDirectory() as folder:
+        (Path(folder) / "key").write_text(pem)
+        (Path(folder) / "signature").write_bytes(signature)
+        done = subprocess.run([OPENSSL, "dgst", "-sha256", "-verify", f"{folder}/key", "-signature", f"{folder}/signature"],
+                              input=message, capture_output=True, timeout=10)
+    return done.returncode == 0
+
+
+class Devices:
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.nonces, self.sessions = {}, {}
+        with self._open() as db:
+            db.executescript(SCHEMA)
+
+    def _open(self):
+        db = sqlite3.connect(self.path, timeout=20)
+        db.row_factory = sqlite3.Row
+        return closing(db)
+
+    def approved(self):
+        with self._open() as db:
+            return db.execute("SELECT * FROM devices WHERE approved_at IS NOT NULL ORDER BY name").fetchall()
+
+    def pending(self):
+        with self._open() as db:
+            return db.execute("SELECT * FROM devices WHERE approved_at IS NULL AND seen_at > ? ORDER BY seen_at DESC LIMIT ?",
+                              (time.time() - PENDING_SECONDS, PENDING_MOST)).fetchall()
+
+    def _find(self, id):
+        with self._open() as db:
+            return db.execute("SELECT * FROM devices WHERE id=? AND approved_at IS NOT NULL", (id,)).fetchone()
+
+    # For the server
+
+    def hello(self, text, model):
+        """A device presents its public key. An unknown one waits for the owner, a known one gets a number to sign."""
+        key = decode_key(text)
+        id, now = device_id(key), time.time()
+        with self.lock, self._open() as db:
+            with db:
+                db.execute("INSERT INTO devices (id, key, model, seen_at) VALUES (?,?,?,?) "
+                           "ON CONFLICT (id) DO UPDATE SET seen_at=excluded.seen_at",
+                           (id, base64.b64encode(key).decode(), re.sub(r"[^\w .()+-]", "", str(model or ""))[:40], int(now)))
+                db.execute("DELETE FROM devices WHERE approved_at IS NULL AND (seen_at <= ? OR id NOT IN "
+                           "(SELECT id FROM devices WHERE approved_at IS NULL ORDER BY seen_at DESC LIMIT ?))",
+                           (now - PENDING_SECONDS, PENDING_MOST))
+            if not db.execute("SELECT 1 FROM devices WHERE id=? AND approved_at IS NOT NULL", (id,)).fetchone():
+                return {"approved": False}
+            self.nonces = dict([(n, v) for n, v in self.nonces.items() if v[1] > now][-NONCES_MOST + 1:])
+            nonce = secrets.token_urlsafe(32)
+            self.nonces[nonce] = (id, now + NONCE_SECONDS)
+            return {"approved": True, "nonce": nonce}
+
+    def login(self, nonce, signature):
+        """Trade a signed number for a session key, or None. Each number works once."""
+        with self.lock:
+            id, until = self.nonces.pop(nonce if isinstance(nonce, str) else "", (None, 0))
+        device = self._find(id)
+        try:
+            signature = base64.b64decode(signature, validate=True)
+        except (TypeError, ValueError):
+            signature = b""
+        if (not device or until < time.time() or not signature
+                or not signed_by(decode_key(device["key"]), f"{PURPOSE}\n{nonce}".encode(), signature)):
+            return None
+        session, now = secrets.token_urlsafe(32), time.time()
+        with self.lock:
+            self.sessions = {s: v for s, v in self.sessions.items() if v[1] > now}
+            self.sessions[hashlib.sha256(session.encode()).hexdigest()] = (id, now + SESSION_SECONDS)
+        return {"session": session, "seconds": SESSION_SECONDS}
+
+    def check(self, session):
+        """The device behind a session, or None. A removed device is out at once."""
+        id, until = self.sessions.get(hashlib.sha256(session.encode()).hexdigest(), (None, 0))
+        return self._find(id) if until > time.time() else None
+
+    def register_push(self, id, token):
+        if not isinstance(token, str) or not re.fullmatch(r"[\w:.-]{20,4096}", token):
+            raise ValueError("Not a Firebase token")
+        with self._open() as db, db:
+            db.execute("UPDATE devices SET push_token=? WHERE id=?", (token, id))
+
+    # For notify.py
+
+    def push_tokens(self):
+        """Where Firebase reaches the admin devices."""
+        return [device["push_token"] for device in self.approved() if device["role"] == "admin" and device["push_token"]]
+
+    def forget_push(self, token):
+        with self._open() as db, db:
+            db.execute("UPDATE devices SET push_token=NULL WHERE push_token=?", (token,))
+
+    # For the owner, on the command line
+
+    def approve(self, given, name, role):
+        wanted = re.sub(r"[^A-Z2-7]", "", given.upper())
+        found = [device for device in self.pending() if code(decode_key(device["key"])).replace("-", "") == wanted]
+        if not found:
+            raise ValueError("No device waits with this code. Open the Agents page on it and try again")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", name):
+            raise ValueError("Use 1 to 40 letters, digits, dots, dashes or underscores for the name")
+        try:
+            with self._open() as db, db:
+                db.execute("UPDATE devices SET approved_at=?, name=?, role=? WHERE id=?",
+                           (int(time.time()), name, role, found[0]["id"]))
+        except sqlite3.IntegrityError:
+            raise ValueError(f"{name} is already in use, remove it first") from None
+        return self._find(found[0]["id"])
+
+    def remove(self, name):
+        with self._open() as db, db:
+            if not db.execute("DELETE FROM devices WHERE name=?", (name,)).rowcount:
+                raise ValueError(f"No device is named {name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Approve the devices that may use the Home App with their own key.")
+    parser.add_argument("action", choices=("list", "approve", "remove"))
+    parser.add_argument("value", nargs="?", default="", help="the code to approve, or the name to remove")
+    parser.add_argument("--name", default="phone")
+    parser.add_argument("--role", choices=ROLES, default="admin", help="only admin may use the agents and gets notifications")
+    parser.add_argument("--database", type=Path, default=DATABASE)
+    args = parser.parse_args()
+    devices = Devices(args.database)
+    try:
+        if args.action == "list":
+            for device in devices.approved():
+                print(f"{device['name']:<20} {device['role']:<6} {code(decode_key(device['key']))}  {device['model']}")
+            for device in devices.pending():
+                print(f"{'(waiting)':<20} {'':<6} {code(decode_key(device['key']))}  {device['model']}")
+        elif args.action == "approve":
+            device = devices.approve(args.value, args.name, args.role)
+            print(f"{device['name']} ({device['model']}) is approved as {device['role']}")
+        else:
+            devices.remove(args.value)
+            print(f"{args.value} is removed")
+    except ValueError as error:
+        raise SystemExit(str(error))
+
+
+if __name__ == "__main__":
+    main()

@@ -132,6 +132,21 @@ class AlertsTest(unittest.TestCase):
             alerts.announce(self.db, self.now, CONFIG, crash)
         self.assertEqual(self.run_once("disk"), [])
 
+    def test_other_programs_get_the_open_ones_with_a_lasting_id(self):
+        with self.assertRaises(SystemExit):
+            alerts.problems(self.db, self.now)
+        self.run_once("battery", "DOWN")
+        self.assertEqual(alerts.problems(self.db, self.now), [])
+        self.run_once("battery", "DOWN")
+        found = alerts.problems(self.db, self.now)
+        self.assertEqual([(p["text"], p["urgent"]) for p in found], [("DOWN", True), ("battery", False)])
+        self.run_once("battery")
+        self.assertEqual(len(alerts.problems(self.db, self.now)), 1)
+        self.run_once("battery", "DOWN")
+        self.assertEqual(alerts.problems(self.db, self.now + 600), found)
+        with self.assertRaises(SystemExit):
+            alerts.problems(self.db, self.now + 901)
+
     def test_a_broken_check_is_a_warning_itself(self):
         found = alerts.run_check(["/missing/check"])
         self.assertEqual((found["problems"][0]["key"], found["unknown"]), ("check", [""]))

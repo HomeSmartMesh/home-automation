@@ -11,11 +11,13 @@ from urllib.parse import parse_qs, urlsplit
 import paho.mqtt.client as mqtt
 import yaml
 
+from agent_chat import AgentChat
 from app_release import app_release
 from battery_changes import BatteryChanges
 from battery_detection import BatteryDetection
 from battery_monitor import BatteryMonitor
 from device_health import DeviceHealth
+from devices import Devices
 from radiator_health import RadiatorHealth
 from heating_control import HeatingControl, ValveRecovery
 from hue_read import HueReader
@@ -33,6 +35,7 @@ from zigbee_join import ZigbeeJoin
 
 
 PREFIX = "/api/home/v1"
+AGENTS = "/api/agents/v1/"
 LAN_PRINCIPAL = "home-lan"
 
 
@@ -42,6 +45,11 @@ class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(20)
+
+    def log_request(self, code="-", size="-"):
+        # The open chat asks every second.
+        if not (self.path.startswith(AGENTS) and code == 200):
+            super().log_request(code, size)
 
     def json_response(self, status, value):
         payload = json.dumps(value, allow_nan=False).encode()
@@ -68,6 +76,46 @@ class Handler(BaseHTTPRequestHandler):
         scheme, _, supplied = self.headers.get("Authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not hmac.compare_digest(supplied.encode(), token.encode()):
             raise RequestError(401, "A control token is required")
+
+    def body(self, most):
+        if self.headers.get_content_type() != "application/json":
+            raise RequestError(415, "Expected application/json")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= most:
+                raise RequestError(400, "Invalid body length")
+            return json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeError):
+            raise RequestError(400, "Invalid JSON") from None
+
+    def device_api(self, method, route):
+        """Sign-in of devices with their own key, and the chat with the agents, which needs one."""
+        body = self.body(100_000) if method == "POST" else None
+        if method == "POST" and not isinstance(body, dict):
+            raise RequestError(400, "Send a JSON object")
+        devices = self.server.devices
+        try:
+            if method == "POST" and route == "devices/hello":
+                return self.json_response(200, devices.hello(body.get("key"), body.get("model")))
+            if method == "POST" and route == "devices/login":
+                session = devices.login(body.get("nonce"), body.get("signature"))
+                if not session:
+                    raise RequestError(401, "The device could not sign in")
+                return self.json_response(200, session)
+            scheme, _, key = self.headers.get("Authorization", "").partition(" ")
+            device = devices.check(key) if scheme == "Bearer" and key else None
+            if not device:
+                raise RequestError(401, "A valid key is needed")
+            if method == "POST" and route == "devices/push":
+                devices.register_push(device["id"], body.get("token"))
+                return self.json_response(200, {"ok": True})
+        except ValueError as error:
+            raise RequestError(400, str(error)) from None
+        if route.startswith("devices/") or self.server.agent_chat is None:
+            raise RequestError(404, "Route not found")
+        if device["role"] != "admin":
+            raise RequestError(403, "The agents need a key with the admin role")
+        self.json_response(*self.server.agent_chat.forward(method, route, body))
 
     def events(self, principal):
         self.close_connection = True
@@ -106,7 +154,11 @@ class Handler(BaseHTTPRequestHandler):
             self.check_origin()
             principal = LAN_PRINCIPAL
             state = self.server.state
-            if method == "GET" and path == PREFIX + "/health":
+            if path.startswith(AGENTS):
+                self.device_api(method, path[len(AGENTS):])
+            elif path.startswith(PREFIX + "/devices/"):
+                self.device_api(method, path[len(PREFIX) + 1:])
+            elif method == "GET" and path == PREFIX + "/health":
                 self.json_response(200, {"brokerConnected": state.broker_connected()})
             elif method == "GET" and path == PREFIX + "/state":
                 self.json_response(200, {
@@ -164,15 +216,7 @@ class Handler(BaseHTTPRequestHandler):
                 PREFIX + "/device-health/join/close", PREFIX + "/warnings/read",
             ):
                 self.authorize_write()
-                if self.headers.get_content_type() != "application/json":
-                    raise RequestError(415, "Expected application/json")
-                try:
-                    length = int(self.headers.get("Content-Length", "0"))
-                    if not 0 < length <= 4096:
-                        raise RequestError(400, "Invalid command body length")
-                    body = json.loads(self.rfile.read(length))
-                except (ValueError, UnicodeError):
-                    raise RequestError(400, "Invalid JSON command") from None
+                body = self.body(4096)
                 if path == PREFIX + "/lighting/commands":
                     self.json_response(200, state.lighting.submit(body))
                 elif path == PREFIX + "/sockets/commands":
@@ -448,6 +492,8 @@ def main():
         server.radiators = radiators
         server.room_history = RoomHistory(state, config.get("socket_history"), influx_token)
         server.warning_store = WarningStore(args.database)
+        server.devices = Devices(args.database)
+        server.agent_chat = AgentChat(**config["agents"]) if config.get("agents") else None
         server.window_drops = WindowDrops(
             config.get("window_temperature_sensors"), state.aperture_rooms,
             {room["id"]: room["name"] for room in state.heating_by_id.values()},
