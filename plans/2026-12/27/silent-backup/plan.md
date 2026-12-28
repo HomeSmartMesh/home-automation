@@ -7,7 +7,7 @@ If silent's disk fails today, the code comes back from GitHub, but the sensor hi
 This plan has two parts that can be done separately:
 
 1. **Machine bundle**: small files that make a new machine behave like silent. About 10 MB without old logs.
-2. **Sensor history**: InfluxDB, 3.4 GB on disk. The owner chooses the export format and the storage.
+2. **Sensor history**: InfluxDB, 3.4 GB on disk. Exported to Parquet, 1.3 GB. The owner copies it to OneDrive.
 
 ## Machine bundle
 
@@ -80,7 +80,7 @@ One full day was exported for each of these dates to compare formats:
 | 2025-05-14 | 167,321 | 1.8 MB | 0.8 MB |
 | 2026-12-15 | 167,812 | 1.7 MB | 0.9 MB |
 
-Scaled to all weeks, the whole history is about **1.5 GB as Parquet** or 3 GB as compressed CSV. It grows by about 0.3 GB a year as Parquet. These are estimates from four days. A few weeks are far larger: 2025-12-10 alone has over 2 million rows, nearly all socket readings, which are candidates for thinning out.
+The full export of 2026-12-27 has 125.9 million rows in 322 files, together **1.32 GB as Parquet**. The `socket` table is 86.8 million rows and 0.75 GB of that. Some days are far larger than others: 2025-12-10 alone has over 2 million rows, nearly all socket readings, which are candidates for thinning out.
 
 ### Format
 
@@ -90,7 +90,7 @@ Scaled to all weeks, the whole history is about **1.5 GB as Parquet** or 3 GB as
 | Line protocol, gzip | Loading into any InfluxDB later | Large, slow to analyse |
 | Parquet, one file per month | Archive and analysis with Python, DuckDB and others. Smallest | Going back into InfluxDB needs a small import script |
 
-**Recommendation:** use both for their own purpose. Take an `influx backup` for the move, and Parquet by month for the long-term archive. A finished month never changes, so each month is uploaded once.
+**Decided:** Parquet, one file per table and month, for the archive. The [exporter](../../../../py/influx/export/README.md) reads its tables and columns from a [YAML schema](../../../../py/influx/export/schema.yaml). A finished month is exported once. An `influx backup` is still proposed for the move itself.
 
 [`py/influx/backup.sh`](../../../../py/influx/backup.sh) is written for InfluxDB 1 and does not work with the installed 2.7.1. A full `influx backup` needs the operator token.
 
@@ -109,7 +109,7 @@ For 10 GB, which covers the Parquet archive, one full InfluxDB backup and years 
 
 S3 prices are from the [AWS price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/eu-central-1/index.json) of 2026-12-14, before tax, requests and downloads. The OneDrive price is from [an overview of April 2026](https://www.hagel-it.de/microsoft-365-insights/was-kostet-microsoft-365-fuer-privatpersonen) and should be checked before buying.
 
-Cost does not decide this, because every option is cents a month. **Recommendation:** start with Google Drive, because silent already has access to it. Add S3 if a second provider is wanted, for the case that the Google account is lost. The same tool, rclone, can write to all three.
+Cost does not decide this, because every option is cents a month. **Decided:** OneDrive for the sensor history, copied by the owner from `~/backups/sensor-history` on silent. The Zigbee2MQTT backup goes to Google Drive, in `Projects/home-automation/zigbee/backups`. It holds the network key, so that folder must stay private.
 
 ## Moving to another machine
 
@@ -126,18 +126,22 @@ The WireGuard configuration was not found on silent, so the VPN probably ends on
 
 ## Decisions for the owner
 
-1. Format of the archive. Proposed: Parquet by month.
-2. Storage. Proposed: Google Drive first, S3 as an optional second copy.
-3. Keep every reading, or thin out old socket readings. Proposed: keep everything, because it is small.
-4. Whether the `telegraf` history can be dropped. Proposed: yes.
-5. Where the encryption password is kept.
+Decided by 2026-12-28: Parquet by month, OneDrive for the history, Google Drive for the Zigbee2MQTT backup. A monthly schedule for the export comes later.
+
+Still open:
+
+1. Keep every reading, or thin out old socket readings. Proposed: keep everything, because it is small.
+2. Whether the `telegraf` history can be dropped. Proposed: yes.
+3. Where the encryption password of the machine bundle is kept.
 
 ## Steps
 
-1. Take one manual copy of the "cannot be recreated" table. It is small and removes the largest risk.
-2. Write the bundle script and its timer, and add the check to the monitor.
-3. Take one `influx backup` and restore it on another computer.
-4. Export the history by month and compare the row count of each month with InfluxDB.
-5. Rehearse the move on a spare machine or a virtual one, without the Zigbee stick.
+1. Done: Zigbee2MQTT backup in Google Drive.
+2. Done: history exported by month and compared with InfluxDB. The owner copies it to OneDrive.
+3. Take one manual copy of the rest of the "cannot be recreated" table. It is small and removes the largest risk.
+4. Write the bundle script and its timer, and add the check to the monitor.
+5. Take one `influx backup` and restore it on another computer.
+6. Rehearse the move on a spare machine or a virtual one, without the Zigbee stick.
+7. Later: run the export every month.
 
 Done when a bundle and the history are outside silent, a restore has been tested, and a missing backup is reported.
