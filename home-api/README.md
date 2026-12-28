@@ -66,7 +66,7 @@ A phone makes a key in its own secure hardware, and shows a code. The owner appr
 | `admin` | Chat with the agents, and gets notifications |
 | `user` | Sign in. Nothing more yet |
 
-Reading the home and its light, heating and socket commands still need no key, because the web pages and the tablet have none. [Open in the plan of the app](https://github.com/HomeSmartMesh/home-console/blob/main/plans/2026-12/27/app-next/plan.md#device-keys-and-roles-for-the-whole-app)
+Reading the home and its light, heating and socket commands still need no key, because the web pages and the tablet have none. The owner accepts that on the home network, decided on 2026-12-28.
 
 | Call | Does |
 | --- | --- |
