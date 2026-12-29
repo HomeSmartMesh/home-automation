@@ -4,12 +4,11 @@
   "description": "telegraf bots for chating with the home",
   "main": "hover_poll.js",
   "dependencies": {
-    "mqtt": "^3.0.0",
+    "bl": ">=1.2.3",
+    "mqtt": "^4.3.8",
     "telegraf": "^3.38.0",
-    "winston": "^3.3.3",
-    "bl": ">=1.2.3"
+    "winston": "^3.3.3"
   },
-  "devDependencies": {},
   "scripts": {
     "run": "node hover_poll.js"
   },
