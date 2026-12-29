@@ -4,6 +4,12 @@ Most home services are user services, so check them with `systemctl --user` and 
 
 For how Zigbee data moves from devices through Zigbee2MQTT, our extensions and MQTT to its consumers, read [zigbee-data-flow.md](zigbee-data-flow.md).
 
+## Dependency updates
+
+A merged update of `package-lock.json` or `requirements.txt` changes nothing on silent until it is installed there. Whoever merges one without access to silent writes the install steps, checks and rollback as a plan and lists it in [plans/open.md](plans/open.md).
+
+**Waiting since 2026-12-29:** the updates in [this plan](plans/2026-12/29/dependency-updates/plan.md) are merged but not tested on silent. If you have access to silent, tell the owner at the start of your session and offer to run it. It restarts live services, so wait for the owner's yes.
+
 ## Independent of machine and agent
 
 Rule of the owner, 2026-12-26. Any computer and any AI agent must be able to continue the work from a fresh clone.
