@@ -1,0 +1,205 @@
+import assert from "node:assert/strict";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {beforeEach, test} from "node:test";
+import {Bridge} from "../src/bridge.mjs";
+import {Registry} from "../src/registry.mjs";
+
+const START = Date.UTC(2026, 11, 29, 18);
+let clock, sent, client, bridge, registry;
+
+const attributes = (more = {}) => ({"0/40/1": "Test", "0/40/2": 0x117c, "0/40/3": "Window", "0/40/15": "S1",
+    "1/29/0": [{0: 21}], "1/69/0": true, "0/47/12": 180, "2/59/65532": 30, ...more});
+const node = (id, more, available = true) => ({node_id: id, available, attributes: attributes(more),
+    date_commissioned: "2026-12-01T10:00:00.000000"});
+
+function fakeClient(...nodes) {
+    return {
+        nodes: Object.fromEntries(nodes.map((item) => [String(item.node_id), item])), calls: [], serverInfo: {bluetooth_enabled: true},
+        addEventListener(name, listener) { this.changed = listener; },
+        addNodeEventListener(listener) { this.event = listener; },
+        async startListening() {},
+        async deviceCommand(...args) { this.calls.push(["command", ...args]); },
+        async writeAttribute(...args) { this.calls.push(["write", ...args]); },
+        async removeNode(id) { delete this.nodes[String(id)]; this.changed({reason: "node_removed", nodeId: id}); },
+        async commissionWithCode(code, networkOnly) {
+            this.calls.push(["commission", code, networkOnly]);
+            this.nodes["9"] = node(9, {"0/40/15": "S9"});
+            this.changed({reason: "node_added", nodeId: 9});
+            return this.nodes["9"];
+        },
+        update(id, key, value) {
+            this.nodes[id].attributes[key] = value;
+            this.changed({reason: "attribute_updated", nodeId: id, attributeKey: key});
+        },
+    };
+}
+
+const quiet = {error() {}, warn() {}};
+const last = (topic) => sent.findLast((item) => item.topic === topic);
+const observations = () => sent.filter((item) => item.topic === "matter/telemetry/observation").map((item) => item.data);
+
+async function run(...nodes) {
+    client = fakeClient(...nodes);
+    bridge = new Bridge({client, registry, log: quiet, now: () => clock,
+        publish: (topic, text, {retain}) => sent.push({topic, retain, data: text ? JSON.parse(text) : null})});
+    await bridge.start();
+}
+
+beforeEach(async () => {
+    clock = START;
+    sent = [];
+    registry = new Registry();
+    await run(node(1));
+    registry.rename(registry.entries[0], "bedroom window");
+    sent = [];
+    await run(node(1));
+});
+
+const contactEvent = (number, value, timestamp, type = 1) => client.event({node_id: 1, endpoint_id: 1, cluster_id: 69,
+    event_id: 0, event_number: number, timestamp, timestamp_type: type, data: {stateValue: value}});
+const press = (number, timestamp, count = 1) => client.event({node_id: 1, endpoint_id: 2, cluster_id: 59, event_id: 6,
+    event_number: number, timestamp, timestamp_type: 1, data: {totalNumberOfPressesCounted: count}});
+
+test("the start publishes a retained state with an old time and no observation", () => {
+    const state = last("matter/bedroom window");
+    assert.equal(state.retain, true);
+    assert.deepEqual(state.data, {contact: true, battery: 90, last_seen: "2026-12-01T10:00:00.000Z"});
+    assert.deepEqual(observations(), []);
+    assert.deepEqual(last("matter/bedroom window/availability"), {topic: "matter/bedroom window/availability", retain: true, data: {state: "online"}});
+});
+
+test("a report gives one observation and a new state", () => {
+    client.update(1, "1/69/0", false);
+    contactEvent(1, false, START);
+    assert.equal(observations().length, 1);
+    assert.deepEqual(observations()[0], {id: "matter-117c-S1", name: "bedroom window", model: "Window",
+        observedAtMs: START, fields: {contact: false}, source: "attributeReport"});
+    assert.deepEqual(last("matter/bedroom window").data, {contact: false, battery: 90, last_seen: "2026-12-29T18:00:00.000Z"});
+});
+
+test("a fast open and close is observed although the state did not change", () => {
+    contactEvent(1, false, START - 100);
+    contactEvent(2, true, START - 50);
+    assert.deepEqual(observations().map((item) => [item.fields.contact, item.observedAtMs]), [[false, START - 100], [true, START - 50]]);
+    assert.equal(last("matter/bedroom window").data.contact, true);
+});
+
+test("late events never replace the current state", () => {
+    client.update(1, "1/69/0", false);
+    contactEvent(1, true, START - 1_800_000);
+    assert.equal(last("matter/bedroom window").data.contact, false);
+});
+
+test("a repeated event number is ignored", () => {
+    press(5, START);
+    press(5, START);
+    assert.equal(observations().length, 1);
+});
+
+test("a press is published once, unretained, and not when it is late", () => {
+    press(1, START, 2);
+    const state = last("matter/bedroom window");
+    assert.equal(state.retain, false);
+    assert.equal(state.data.action, "double");
+    sent = [];
+    press(2, START - 60_000);
+    assert.equal(last("matter/bedroom window"), undefined);
+    assert.equal(observations().length, 1);
+});
+
+test("a time counted from the start of the device is replaced by the arrival", () => {
+    contactEvent(1, false, 5000, 0);
+    assert.equal(observations()[0].observedAtMs, START);
+});
+
+test("a value the device withdrew disappears", () => {
+    client.update(1, "0/47/12", null);
+    assert.equal("battery" in last("matter/bedroom window").data, false);
+});
+
+test("a change during a stop of the bridge is reported at the next start", async () => {
+    sent = [];
+    await run(node(1, {"1/69/0": false}));
+    assert.deepEqual(observations().map((item) => item.fields), [{contact: false}]);
+    assert.equal(last("matter/bedroom window").data.last_seen, "2026-12-29T18:00:00.000Z");
+});
+
+test("availability follows the server", () => {
+    client.nodes["1"] = node(1, {}, false);
+    client.changed({reason: "node_updated", nodeId: 1});
+    assert.deepEqual(last("matter/bedroom window/availability").data, {state: "offline"});
+    client.nodes["1"] = node(1);
+    client.changed({reason: "node_updated", nodeId: 1});
+    bridge.offline();
+    assert.deepEqual(last("matter/bedroom window/availability").data, {state: "offline"});
+    assert.deepEqual(last("matter/bridge/state").data, {state: "offline"});
+});
+
+test("a device keeps its name and id when it is commissioned again", async () => {
+    await client.removeNode(1);
+    assert.equal(last("matter/bedroom window").data, null);
+    client.nodes["2"] = node(2);
+    client.changed({reason: "node_added", nodeId: 2});
+    assert.equal(last("matter/bridge/devices").data[0].friendly_name, "bedroom window");
+    assert.equal(last("matter/bridge/devices").data[0].id, "matter-117c-S1");
+});
+
+test("a serial number added by a firmware update keeps the id", async () => {
+    registry = new Registry();
+    await run(node(3, {"0/40/15": undefined, "0/40/18": "U3"}));
+    const {id} = registry.entries[0];
+    await run(node(3, {"0/40/15": "S3", "0/40/18": "U3"}));
+    assert.equal(registry.entries.length, 1);
+    assert.equal(registry.entries[0].id, id);
+});
+
+test("commands reach the device, retained ones do not", async () => {
+    client.nodes["1"].attributes["4/6/0"] = false;
+    await bridge.message("matter/bedroom window/set", '{"state":"ON"}', true);
+    assert.deepEqual(client.calls, []);
+    await bridge.message("matter/bedroom window/set", '{"state":"ON"}', false);
+    assert.deepEqual(client.calls, [["command", 1, 4, 6, "on"]]);
+    await bridge.message("matter/bedroom window/set", "not json", false);
+    assert.equal(last("matter/bridge/event").data.type, "set_failed");
+});
+
+test("commissioning names the device and answers the transaction", async () => {
+    await bridge.message("matter/bridge/request/device/commission", '{"code":"123","name":"office air","transaction":"t1"}', false);
+    const answer = last("matter/bridge/response/device/commission").data;
+    assert.deepEqual(answer, {status: "ok", data: {id: "matter-117c-S9", friendly_name: "office air"}, transaction: "t1"});
+    assert.deepEqual(client.calls, [["commission", "123", false]]);
+    assert.equal(JSON.stringify(sent).includes("123"), false);
+});
+
+test("bad requests are refused", async () => {
+    const ask = async (command, data) => {
+        await bridge.message(`matter/bridge/request/${command}`, JSON.stringify(data), false);
+        return last(`matter/bridge/response/${command}`).data;
+    };
+    assert.match((await ask("device/rename", {id: "bedroom window", to: "bridge"})).error, /cannot be used/);
+    assert.match((await ask("device/rename", {id: "bedroom window", to: "a/b"})).error, /cannot be used/);
+    assert.match((await ask("device/remove", {id: "nobody"})).error, /Unknown device/);
+    assert.match((await ask("reboot", {})).error, /Unknown request/);
+});
+
+test("a rename clears the old topics", async () => {
+    await bridge.message("matter/bridge/request/device/rename", '{"id":"bedroom window","to":"office window"}', false);
+    assert.equal(last("matter/bedroom window").data, null);
+    assert.equal(last("matter/office window").data.contact, true);
+    assert.deepEqual(last("matter/office window/availability").data, {state: "online"});
+});
+
+test("names survive a restart and a damaged file is not overwritten", () => {
+    const folder = mkdtempSync(join(tmpdir(), "matter-bridge-")), path = join(folder, "devices.json");
+    try {
+        const first = new Registry(path);
+        first.rename(first.resolve(1, attributes()), "hallway");
+        assert.equal(new Registry(path).byName("hallway").node, "1");
+        writeFileSync(path, "{");
+        assert.throws(() => new Registry(path));
+    } finally {
+        rmSync(folder, {recursive: true});
+    }
+});
