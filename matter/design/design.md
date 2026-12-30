@@ -1,6 +1,6 @@
 # Zigbee and Matter to MQTT
 
-How devices of both kinds reach the home services, side by side. Zigbee runs today. As of 2026-12-30 the Matter Server and the bridge run on Silent and are tested with a simulated device. The border router is not started and no real device is paired.
+How devices of both kinds reach the home services, side by side. Zigbee runs today. As of 2026-12-30 the border router, the Matter Server and the bridge run on Silent and are tested with a simulated device. No real device is paired.
 
 ## The two paths
 

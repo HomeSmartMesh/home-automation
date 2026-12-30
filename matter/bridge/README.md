@@ -2,7 +2,7 @@
 
 Publishes Matter devices on MQTT in the style of Zigbee2MQTT, so the home services can use them the way they use Zigbee devices. Zigbee2MQTT and its `lzig` topics are not touched.
 
-Status on 2026-12-30: the Matter Server and the bridge run on Silent, without a device. All tests pass there with a simulated device. The border router is not started, Silent has no Bluetooth adapter for pairing, and no real device has been connected.
+Status on 2026-12-30: the Matter Server and the bridge run on Silent, without a device. All tests pass there with a simulated device. The [border router](../border-router/README.md) runs beside them. Silent has no Bluetooth adapter for pairing, and no real device has been connected.
 
 How it compares with the Zigbee side, with diagrams, is in [Zigbee and Matter to MQTT](../design/design.md).
 
