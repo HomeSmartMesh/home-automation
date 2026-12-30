@@ -1,5 +1,9 @@
 import base64
+import contextlib
+import io
 import json
+import os
+import select
 import sqlite3
 import subprocess
 import sys
@@ -18,7 +22,7 @@ from unittest import mock
 import notify
 from agent_chat import AgentChat
 from attestation import Attestation
-from devices import OPENSSL, PURPOSE, Devices, code, decode_key, device_id
+from devices import OPENSSL, PURPOSE, Devices, choose, code, decode_key, device_id, pick
 from server import Entrance, Handler
 from test_attestation import Maker
 
@@ -137,6 +141,60 @@ class DevicesTest(unittest.TestCase):
         self.assertEqual(self.request("status", key="x" + session["session"])[0], 401)
         self.assertEqual(self.owner("remove", "mine").returncode, 0)
         self.assertEqual(self.request("status", key=session["session"])[0], 401)
+
+    def test_the_owner_picks_from_lists(self):
+        def picked(*keys):
+            keys = iter(keys)
+            shown = io.StringIO()
+            with contextlib.redirect_stdout(shown):
+                done = pick(self.devices, lambda title, options: choose(title, options, lambda: next(keys)))
+            return done, shown.getvalue()
+        self.assertIn("No phone waits", picked("enter", "quit")[1])
+        phones = [self.phone(name) for name in ("a", "b")]
+        with mock.patch.object(self.devices, "_proven", return_value="TEE"):
+            for _, key in phones:
+                self.devices.hello(key, "samsung SM-S926B", [])
+        waiting = [device["key"] for device in self.devices.pending()]
+        done, shown = picked("2", "enter", "enter")
+        self.assertEqual(done, "sm-s926b is approved as user")
+        self.assertIn(code(decode_key(waiting[1])), shown)
+        self.assertEqual(picked("quit")[0], "Nothing changed")
+        self.assertEqual(picked("enter", "quit")[0], "Nothing changed")
+        self.assertEqual(len(self.devices.pending()), 1)
+        self.assertEqual(picked("enter", "down", "enter")[0], "sm-s926b-2 is approved as admin")
+        self.assertEqual([(d["name"], d["role"], d["key"]) for d in self.devices.approved()],
+                         [("sm-s926b", "user", waiting[1]), ("sm-s926b-2", "admin", waiting[0])])
+        # Look again, the first phone, the second phone. The first choice for an approved phone changes nothing.
+        self.assertEqual(picked("3", "enter", "enter")[0], "Nothing changed")
+        private = next(private for private, key in phones if key == waiting[0])
+        session = self.login(self.hello(waiting[0])[1]["nonce"], private)[1]["session"]
+        self.assertEqual(self.request("status", key=session)[0], 200)
+        self.assertEqual(picked("3", "enter", "2", "enter")[0], "sm-s926b-2 is user now")
+        self.assertEqual(self.request("status", key=session)[0], 401)     # It signs in again and learns the new role
+        self.assertEqual(self.login(self.hello(waiting[0])[1]["nonce"], private)[1]["parts"], ["home"])
+        self.assertEqual(picked("up", "enter", "3", "enter")[0], "sm-s926b-2 is removed")
+        self.assertEqual([device["name"] for device in self.devices.approved()], ["sm-s926b"])
+        self.assertIn("need a terminal", self.owner("approve").stderr)
+
+    @unittest.skipIf(sys.platform == "win32", "needs a terminal of Linux")
+    def test_the_lists_work_in_a_real_terminal(self):
+        import pty
+        with mock.patch.object(self.devices, "_proven", return_value="TEE"):
+            self.devices.hello(self.phone("a")[1], "Google Pixel 9", [])
+        ours, theirs = pty.openpty()
+        run = subprocess.Popen([sys.executable, str(ROOT / "devices.py"), "--database", str(self.home / "state.db")],
+                               stdin=theirs, stdout=theirs, stderr=theirs)
+        shown = b""
+        for expected, given in ((b"q leaves", b"\r"), (b"notifications", b"\x1b[B"), (b"> 2", b"\r"), (b"approved as", b"")):
+            while expected not in shown:
+                self.assertTrue(select.select([ours], [], [], 10)[0], (expected, shown))
+                shown += os.read(ours, 4096)
+            shown = b""
+            time.sleep(0.2)
+            os.write(ours, given)
+        self.assertEqual(run.wait(10), 0)
+        os.close(ours), os.close(theirs)
+        self.assertEqual([(d["name"], d["role"]) for d in self.devices.approved()], [("pixel-9", "admin")])
 
     def test_waiting_phones_go_after_a_while(self):
         with mock.patch.object(self.devices, "_proven", return_value="TEE"):

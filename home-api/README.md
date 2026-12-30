@@ -73,13 +73,13 @@ The last column is for a later step. The Home Webapp doesn't use the Home API to
 
 ### Devices and roles
 
-A phone makes a key in its own secure hardware, proves that with [certificates from Google](https://developer.android.com/privacy-and-security/security-key-attestation) and shows a code. `attestation.py` checks the proof. It also refuses phones with an unlocked bootloader, and certificates on Google's list of revoked ones, which it reads once a day when a new phone comes. The owner approves the code on Silent:
+A phone makes a key in its own secure hardware, proves that with [certificates from Google](https://developer.android.com/privacy-and-security/security-key-attestation) and shows a code. `attestation.py` checks the proof. It also refuses phones with an unlocked bootloader, and certificates on Google's list of revoked ones, which it reads once a day when a new phone comes. On Silent the owner picks the phone with that code from a list, and then its role:
 
 ```sh
-~/raspi/home-api/devices.py approve ABCD-EFGH-JKLM --name my-phone --role admin   # or user
-~/raspi/home-api/devices.py list
-~/raspi/home-api/devices.py remove my-phone
+agents devices
 ```
+
+`user` is marked at first. The name comes from the model. Picking an approved phone changes its role or removes it, and both count from its next request. `agents` is a name of [agent-runner](https://github.com/VectorMind/agent-runner), which only passes this on to `~/raspi/home-api/devices.py`. For scripts, `devices.py` also takes `list`, `approve <code> --role <role>` and `remove <name>`.
 
 [roles.json](roles.json) says what each role gets. The service reads it at every request, from its own copy beside `server.py`. `notify.py` reads the one in the checkout.
 
