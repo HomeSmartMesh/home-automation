@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="956" height="652" viewBox="0 0 956 652" role="img" aria-labelledby="title description">
+  <title id="title">One temperature reading, step by step</title>
+  <desc id="description">The same measurement of 21.5 degrees on both paths. Both devices send cluster 0x0402 with the value 2150. The Zigbee dongle decrypts it, zigbee-herdsman decodes it and a converter for this model names it. The Thread border router only forwards it, the Matter Server decrypts it and our bridge names it by cluster. Both end as a retained state topic and a fresh observation topic with the same field name.</desc>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="5" refY="3" orient="auto" viewBox="0 0 6 6"><path d="M1 1L5 3L1 5" fill="none" stroke="#5b6f64" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></marker><marker id="c" markerWidth="8" markerHeight="8" refX="5" refY="3" orient="auto" viewBox="0 0 6 6"><path d="M1 1L5 3L1 5" fill="none" stroke="#a15c2f" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+  <rect x="1" y="1" width="954" height="650" rx="18" fill="#f3f5ef" stroke="#d7dfd7"/>
+  <g font-family="system-ui, 'Segoe UI', sans-serif">
+  <text x="36" y="42" font-size="22" font-weight="650" fill="#182c23">One temperature reading, step by step</text>
+  <rect x="800" y="29" width="16" height="16" rx="3" fill="#fbf1dc" stroke="#d9b56a"/>
+  <text x="824" y="41" font-size="13" fill="#405b4c">Our code</text>
+  <text x="330" y="84" font-size="16" fill="#31594a" font-weight="650" text-anchor="middle">Zigbee</text>
+  <text x="740" y="84" font-size="16" fill="#31594a" font-weight="650" text-anchor="middle">Matter over Thread</text>
+  <text x="36" y="131" font-size="14" fill="#31594a" font-weight="650">1  Device sends</text>
+  <rect x="150" y="100" width="360" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="330" y="122.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Attribute report</text>
+  <text x="330" y="139.5" font-size="12" fill="#405b4c" text-anchor="middle">cluster 0x0402, value 2150</text>
+  <rect x="560" y="100" width="360" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="740" y="122.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Subscription report</text>
+  <text x="740" y="139.5" font-size="12" fill="#405b4c" text-anchor="middle">cluster 0x0402, value 2150</text>
+  <path d="M330 152V178" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M740 152V178" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="36" y="215" font-size="14" fill="#31594a" font-weight="650">2  Radio</text>
+  <rect x="150" y="184" width="360" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="330" y="206.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Coordinator dongle</text>
+  <text x="330" y="223.5" font-size="12" fill="#405b4c" text-anchor="middle">Decrypts the network layer</text>
+  <rect x="560" y="184" width="360" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="740" y="206.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Border router</text>
+  <text x="740" y="223.5" font-size="12" fill="#405b4c" text-anchor="middle">Forwards it, cannot read it</text>
+  <path d="M330 236V262" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M740 236V262" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="36" y="299" font-size="14" fill="#31594a" font-weight="650">3  Decoding</text>
+  <rect x="150" y="268" width="360" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="330" y="290.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">zigbee-herdsman</text>
+  <text x="330" y="307.5" font-size="12" fill="#405b4c" text-anchor="middle">Raw frame, attribute 2150</text>
+  <rect x="560" y="268" width="360" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="740" y="290.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Matter Server</text>
+  <text x="740" y="307.5" font-size="12" fill="#405b4c" text-anchor="middle">Decrypts it, attribute 1/1026/0 = 2150</text>
+  <path d="M330 320V346" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M740 320V346" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="36" y="383" font-size="14" fill="#31594a" font-weight="650">4  Naming</text>
+  <rect x="150" y="352" width="360" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="330" y="374.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Converter of this model</text>
+  <text x="330" y="391.5" font-size="12" fill="#405b4c" text-anchor="middle">temperature: 21.5</text>
+  <rect x="560" y="352" width="360" height="52" rx="9" fill="#fbf1dc" stroke="#d9b56a"/>
+  <text x="740" y="374.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Our bridge, by cluster</text>
+  <text x="740" y="391.5" font-size="12" fill="#405b4c" text-anchor="middle">temperature: 21.5</text>
+  <text x="36" y="494" font-size="14" fill="#31594a" font-weight="650">5  Current state</text>
+  <text x="36" y="512" font-size="12" fill="#405b4c">retained</text>
+  <text x="36" y="584" font-size="14" fill="#31594a" font-weight="650">6  Observation</text>
+  <text x="36" y="602" font-size="12" fill="#405b4c">just arrived</text>
+  <rect x="150" y="452" width="360" height="78" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="166" y="476" font-size="13" fill="#182c23" font-weight="650" font-family="ui-monospace, Consolas, monospace">lzig/bedroom weather</text>
+  <text x="166" y="497" font-size="12" fill="#405b4c" font-family="ui-monospace, Consolas, monospace">{&quot;temperature&quot;: 21.5, &quot;humidity&quot;: 48,</text>
+  <text x="166" y="515" font-size="12" fill="#405b4c" font-family="ui-monospace, Consolas, monospace"> &quot;battery&quot;: 90, &quot;last_seen&quot;: …}</text>
+  <rect x="150" y="546" width="360" height="78" rx="9" fill="#fbf1dc" stroke="#d9b56a"/>
+  <text x="166" y="570" font-size="13" fill="#182c23" font-weight="650" font-family="ui-monospace, Consolas, monospace">lzig/telemetry/observation</text>
+  <text x="166" y="591" font-size="12" fill="#405b4c" font-family="ui-monospace, Consolas, monospace">{&quot;ieee&quot;: &quot;0x00…&quot;, &quot;observedAtMs&quot;: …,</text>
+  <text x="166" y="609" font-size="12" fill="#405b4c" font-family="ui-monospace, Consolas, monospace"> &quot;fields&quot;: {&quot;temperature&quot;: 21.5}, …}</text>
+  <path d="M330 404V446" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <rect x="560" y="452" width="360" height="78" rx="9" fill="#fbf1dc" stroke="#d9b56a"/>
+  <text x="576" y="476" font-size="13" fill="#182c23" font-weight="650" font-family="ui-monospace, Consolas, monospace">matter/bedroom weather</text>
+  <text x="576" y="497" font-size="12" fill="#405b4c" font-family="ui-monospace, Consolas, monospace">{&quot;temperature&quot;: 21.5, &quot;humidity&quot;: 48,</text>
+  <text x="576" y="515" font-size="12" fill="#405b4c" font-family="ui-monospace, Consolas, monospace"> &quot;battery&quot;: 90, &quot;last_seen&quot;: …}</text>
+  <rect x="560" y="546" width="360" height="78" rx="9" fill="#fbf1dc" stroke="#d9b56a"/>
+  <text x="576" y="570" font-size="13" fill="#182c23" font-weight="650" font-family="ui-monospace, Consolas, monospace">matter/telemetry/observation</text>
+  <text x="576" y="591" font-size="12" fill="#405b4c" font-family="ui-monospace, Consolas, monospace">{&quot;id&quot;: &quot;matter-…&quot;, &quot;observedAtMs&quot;: …,</text>
+  <text x="576" y="609" font-size="12" fill="#405b4c" font-family="ui-monospace, Consolas, monospace"> &quot;fields&quot;: {&quot;temperature&quot;: 21.5}, …}</text>
+  <path d="M740 404V446" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  </g>
+</svg>

@@ -4,6 +4,8 @@ Publishes Matter devices on MQTT in the style of Zigbee2MQTT, so the home servic
 
 Status on 2026-12-29: written and tested with a simulated device. Not installed on Silent, and no real device has been connected.
 
+How it compares with the Zigbee side, with diagrams, is in [Zigbee and Matter to MQTT](../design/design.md).
+
 Two processes, both Node.js 22.13 or newer:
 
 | Process | Source | Task |

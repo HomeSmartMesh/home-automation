@@ -11,7 +11,7 @@ https://github.com/HomeSmartMesh/home-automation/discussions
 
 https://homesmartmesh.github.io/frameworks/raspi/
 
-For how Zigbee readings flow from devices through Zigbee2MQTT and our extensions to InfluxDB, the Home API and Home Console, see [Zigbee data flow](zigbee-data-flow.md).
+For how Zigbee readings flow from devices through Zigbee2MQTT and our extensions to InfluxDB, the Home API and Home Console, see [Zigbee data flow](zigbee-data-flow.md). How Matter devices will join beside it is in [Zigbee and Matter to MQTT](matter/design/design.md).
 
 For how a warning reaches the phone, see [Warnings of the home](alerts/README.md).
 
