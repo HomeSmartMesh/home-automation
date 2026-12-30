@@ -33,18 +33,24 @@ export class Registry {
         renameSync(`${this.path}.tmp`, this.path);
     }
 
-    /** Find or create the entry of a node. */
-    resolve(nodeId, attributes) {
+    /**
+     * Find or create the entry of a node. The vendor and product only tell devices apart, no rule depends on them.
+     * @param present tells whether the server still has a node with this id
+     */
+    resolve(nodeId, attributes, present = () => false) {
         const node = String(nodeId);
         const vendor = Number(attributes["0/40/2"] ?? 0).toString(16).padStart(4, "0");
         const text = (key) => typeof attributes[key] === "string" && attributes[key].trim() ? attributes[key].trim() : null;
         const serial = text("0/40/15"), unique = text("0/40/18");
-        const same = (item) => item.vendor === vendor
+        const product = Number(attributes["0/40/4"] ?? 0);
+        // Serial numbers are not always unique. Development firmware often has the same one on every board.
+        // So a device only takes over the name of one that is gone from the server.
+        const same = (item) => item.vendor === vendor && item.product === product && !(item.node && present(item.node))
             && ((serial && item.serial === serial) || (unique && item.unique === unique));
         // The node id comes first, because a firmware update can add the serial number later.
         let entry = this.entries.find((item) => item.node === node && item.vendor === vendor) ?? this.entries.find(same);
         if (!entry) {
-            entry = {id: `matter-${vendor}-${serial ?? unique ?? `node-${node}`}`, vendor};
+            entry = {id: this.freeId(`matter-${vendor}-${serial ?? unique ?? `node-${node}`}`), vendor, product};
             entry.name = this.freeName(`${text("0/40/3") ?? "device"} ${entry.id.slice(-4)}`);
             this.entries.push(entry);
         }
@@ -55,6 +61,12 @@ export class Registry {
             this.save();
         }
         return entry;
+    }
+
+    freeId(wanted) {
+        let id = wanted;
+        for (let i = 2; this.entries.some((item) => item.id === id); i++) id = `${wanted}-${i}`;
+        return id;
     }
 
     freeName(wanted) {

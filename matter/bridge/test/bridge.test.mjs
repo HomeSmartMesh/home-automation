@@ -146,6 +146,36 @@ test("a device keeps its name and id when it is commissioned again", async () =>
     assert.equal(last("matter/bridge/devices").data[0].id, "matter-117c-S1");
 });
 
+test("two boards with the same serial number stay two devices", () => {
+    client.nodes["2"] = node(2);
+    client.changed({reason: "node_added", nodeId: 2});
+    const list = last("matter/bridge/devices").data;
+    assert.equal(list.length, 2);
+    assert.equal(new Set(list.map((item) => item.id)).size, 2);
+    assert.equal(list.find((item) => item.node_id === "1").friendly_name, "bedroom window");
+});
+
+test("the maker of a device changes nothing but its identity", async () => {
+    const results = [];
+    for (const [vendor, product] of [[0x117c, 1], [0xfff1, 0x8000], [0x1234, 77]]) {
+        registry = new Registry();
+        sent = [];
+        await run(node(1, {"0/40/1": `maker ${vendor}`, "0/40/2": vendor, "0/40/3": "thing", "0/40/4": product, "0/40/15": "SERIAL01", "7/1026/0": 2000}));
+        client.update(1, "1/69/0", false);
+        press(3, START);
+        results.push(JSON.stringify(sent).replaceAll(`matter-${vendor.toString(16).padStart(4, "0")}`, "ID").replaceAll(`maker ${vendor}`, "MAKER"));
+    }
+    assert.equal(results[1], results[0]);
+    assert.equal(results[2], results[0]);
+});
+
+test("the registry shows cells and what is not translated", async () => {
+    await run(node(1, {"0/47/19": "AAA", "0/47/25": 1, "1/257/0": 1}));
+    const [device] = last("matter/bridge/devices").data;
+    assert.deepEqual(device.battery, {cell: "AAA", cell_count: 1});
+    assert.deepEqual(device.unmapped_clusters, [257]);
+});
+
 test("a serial number added by a firmware update keeps the id", async () => {
     registry = new Registry();
     await run(node(3, {"0/40/15": undefined, "0/40/18": "U3"}));

@@ -1,5 +1,5 @@
 // Publishes the nodes of the Matter Server on MQTT and sends commands back.
-import {booleanEvent, buttonAction, convert, fieldMap, readFields, toCommands} from "./convert.mjs";
+import {batteryCells, booleanEvent, buttonAction, convert, fieldMap, readFields, toCommands, unmappedClusters} from "./convert.mjs";
 import {checkName} from "./registry.mjs";
 
 const STALE_ACTION_MS = 10_000;
@@ -83,7 +83,7 @@ export class Bridge {
     sync(node) {
         const id = String(node.node_id), fields = readFields(node.attributes);
         let device = this.devices.get(id);
-        const fresh = !device, entry = device?.entry ?? this.registry.resolve(node.node_id, node.attributes);
+        const fresh = !device, entry = device?.entry ?? this.registry.resolve(node.node_id, node.attributes, (item) => item in this.client.nodes);
         if (fresh) {
             // Cached by the server, so this is no observation. last_seen keeps the time of the last real report.
             entry.lastSeen ??= Date.parse(`${node.date_commissioned.slice(0, 23)}Z`) || this.now();
@@ -190,7 +190,7 @@ export class Bridge {
             id: entry.id, friendly_name: entry.name, node_id: String(nodeId), available,
             vendor: attributes["0/40/1"] ?? null, model: attributes["0/40/3"] ?? null,
             serial_number: entry.serial, software_version: attributes["0/40/10"] ?? null,
-            fields: Object.keys(fields),
+            fields: Object.keys(fields), battery: batteryCells(attributes), unmapped_clusters: unmappedClusters(attributes),
         })), true);
     }
 

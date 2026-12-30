@@ -22,7 +22,7 @@ They are separate so that a restart of the bridge does not cut the connections t
 | `matter/<name>/set` | no | `state`, `occupied_heating_setpoint`, `system_mode` |
 | `matter/telemetry/observation` | no | Only what the device just sent: `id`, `name`, `model`, `observedAtMs`, `fields`, `source` |
 | `matter/bridge/state` | yes | `offline` also when the Matter Server is gone |
-| `matter/bridge/devices` | yes | Id, name, model, firmware, availability and fields of each device |
+| `matter/bridge/devices` | yes | Id, name, model, firmware, availability, fields and battery cells of each device, and `unmapped_clusters` |
 | `matter/bridge/event` | no | `device_joined`, `device_leave`, `set_failed` |
 | `matter/bridge/request/<command>` | no | Answered on `matter/bridge/response/<command>` with the same `transaction` |
 
@@ -35,6 +35,16 @@ They are separate so that a restart of the bridge does not cut the connections t
 
 Like Zigbee2MQTT, the bridge obeys every client of the broker, and Silent's broker accepts anonymous clients.
 
+## Any device, bought or built
+
+The bridge knows Matter clusters, not products. It has no list of vendors or models, and no rule for firmware of our own. A device of an unknown maker works as soon as its clusters are translated in `src/convert.mjs`. What a device offers beyond that is listed by number in `unmapped_clusters`.
+
+- Vendor, model and serial number are only passed on and used to recognise a device that is paired again.
+- Battery cells come from what the device says about itself.
+- Uncertified devices need the setting for test certificates in the Matter Server. It is checked during pairing only.
+- If a device needs special treatment because it breaks the specification, fix the firmware if it is ours. For a bought one, describe the fault here before adding a rule.
+- Devices behind a Matter bridge of another maker are not separated yet. They would appear as one device.
+
 ## Freshness
 
 - A Matter device sends a value when it changes. If nothing changes, its connection stays alive without data. So an old `last_seen` is normal, and **availability** tells whether the device is still there.
@@ -45,7 +55,7 @@ Like Zigbee2MQTT, the bridge obeys every client of the broker, and Silent's brok
 
 ## Names
 
-Names are kept in `devices.json` in the state folder and need a backup, as does the storage of the Matter Server, which holds the keys of all devices. A device keeps its name and id when it is paired again.
+Names are kept in `devices.json` in the state folder and need a backup, as does the storage of the Matter Server, which holds the keys of all devices. A device keeps its name and id when it is removed and paired again. If it was reset without being removed first, it gets a new name, because serial numbers are not always unique: development boards often share one. Remove the old entry and rename the new one.
 
 ## Tests
 

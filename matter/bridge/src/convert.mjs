@@ -87,6 +87,24 @@ export function readFields(attributes) {
     return fields;
 }
 
+// Clusters every device has for its own operation: descriptor, groups, access, network, diagnostics and the like.
+const UTILITY = new Set([3, 4, 5, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 60, 62, 63,
+    64, 65, 70, 98]);
+
+/** Clusters of a node that this bridge does not translate, so that an unknown device shows what is missing. */
+export function unmappedClusters(attributes) {
+    const mapped = new Set([59, ...[...fieldMap(attributes).keys()].map((key) => Number(key.split("/")[1]))]);
+    const all = new Set(Object.keys(attributes).map((key) => Number(key.split("/")[1])));
+    return [...all].filter((cluster) => !mapped.has(cluster) && !UTILITY.has(cluster)).sort((a, b) => a - b);
+}
+
+/** The cells a device says it uses, if it does. */
+export function batteryCells(attributes) {
+    const prefix = Object.keys(attributes).find((key) => key.endsWith("/47/12"))?.slice(0, -2);
+    if (!prefix) return null;
+    return {cell: attributes[`${prefix}19`] || null, cell_count: attributes[`${prefix}25`] ?? null};
+}
+
 /** A change event of a contact, leak or similar sensor. It survives when the value flips back at once. */
 export function booleanEvent(attributes, event) {
     if (Number(event.cluster_id) !== 69 || Number(event.event_id) !== 0) return undefined;
