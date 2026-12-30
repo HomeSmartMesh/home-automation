@@ -29,6 +29,8 @@ SERVICES = {
 }
 WINDOW = 86400
 INTERVAL = 30
+FIRST_READ_TIMEOUT = 60  # A day of the journal takes several seconds.
+OVERLAP = 10  # Seconds read twice, so that no line between two reads is missed.
 CGROUP = Path("/sys/fs/cgroup")
 
 
@@ -61,29 +63,33 @@ def counters(group):
     return cpu, memory
 
 
-def restart_events(user, now):
-    units = {unit for unit, (_, local) in SERVICES.items() if local == user}
+def scope_units(user):
+    return {unit for unit, (_, local) in SERVICES.items() if local == user}
+
+
+def read_journal(user, since, timeout=5):
+    """The restart lines since a time, or None when the journal could not be read."""
+    units = scope_units(user)
     command = ["journalctl"] + (["--user"] if user else [])
     for unit in sorted(units):
         command += ["-u", unit]
-    args = [*command, "--since", "@" + str(now - WINDOW), "--no-pager", "-o", "json",
+    args = [*command, "--since", "@" + str(since), "--no-pager", "-o", "json",
             "-g", "Scheduled restart job|Main process exited|heap out of memory|Failed with result"]
     try:
-        output = subprocess.run(args, text=True, capture_output=True, timeout=5, check=False)
+        output = subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         if user:
-            return {}
+            return None
         # Restrict the fallback to systemd lifecycle events so chatty units
         # cannot prevent CPU, memory and HTTP diagnostics from being sampled.
         try:
             output = subprocess.run([*args, "_PID=1"], text=True, capture_output=True,
                                     timeout=2, check=False)
         except subprocess.TimeoutExpired:
-            return {}
+            return None
     if output.returncode not in (0, 1):
-        return {}
-    events = {unit: [] for unit in units}
-    reasons = {}
+        return None
+    rows = []
     for line in output.stdout.splitlines():
         try:
             row = json.loads(line)
@@ -93,8 +99,15 @@ def restart_events(user, now):
         except (ValueError, KeyError, TypeError):
             continue
         msg = row.get("MESSAGE", "")
-        if not unit or not isinstance(msg, str):
-            continue
+        if unit and isinstance(msg, str):
+            rows.append((row.get("__CURSOR"), ts, unit, msg))
+    return rows
+
+
+def find_restarts(user, rows):
+    events = {unit: [] for unit in scope_units(user)}
+    reasons = {}
+    for _, ts, unit, msg in rows:
         if "heap out of memory" in msg.lower():
             reasons[unit] = (ts, "JavaScript heap exhausted")
         elif "Main process exited" in msg or "Failed with result" in msg:
@@ -113,6 +126,31 @@ def restart_events(user, now):
             last, reason = reasons.pop(unit, (0, ""))
             events[unit].append({"at": ts, "reason": reason if ts - last <= 600 else "Reason unavailable"})
     return events
+
+
+def restart_events(user, now):
+    rows = read_journal(user, now - WINDOW)
+    return {} if rows is None else find_restarts(user, rows)
+
+
+class RestartLog:
+    """Reads the whole window once, then only what the journal added since."""
+
+    def __init__(self, user):
+        self.user = user
+        self.rows = {}
+        self.read_until = None
+
+    def events(self, now):
+        first = self.read_until is None
+        since = now - WINDOW if first else max(now - WINDOW, min(self.read_until, now) - OVERLAP)
+        rows = read_journal(self.user, since, FIRST_READ_TIMEOUT if first else 5)
+        if rows is None:
+            return {}
+        self.read_until = now
+        self.rows.update((row[0], row) for row in rows)
+        self.rows = {cursor: row for cursor, row in self.rows.items() if row[1] >= now - WINDOW}
+        return find_restarts(self.user, self.rows.values())
 
 
 def http_probe(label, port, path):
@@ -137,6 +175,7 @@ class ServiceHealth:
         self.probes = [("Home API health", api_port, "/healthz"),
                        ("Zigbee2MQTT web", 8030, "/"), ("InfluxDB health", 8086, "/health")]
         self.previous = {}
+        self.restarts = RestartLog(False), RestartLog(True)
         self.latest = None
         self.done = threading.Event()
         self.worker = threading.Thread(target=self.monitor, daemon=True)
@@ -162,7 +201,7 @@ class ServiceHealth:
     def collect(self):
         now = int(time.time())
         statuses = systemd_info(False) | systemd_info(True)
-        events = restart_events(False, now) | restart_events(True, now)
+        events = self.restarts[0].events(now) | self.restarts[1].events(now)
         services = []
         with closing(sqlite3.connect(self.path, timeout=2)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS samples (unit TEXT, at INTEGER, cpu REAL, memory INTEGER, PRIMARY KEY(unit, at))")
