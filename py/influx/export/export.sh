@@ -4,8 +4,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 venv="$HOME/.local/share/influx-export/venv"
-if [ ! -x "$venv/bin/python" ]; then
-    "$HOME/.local/bin/uv" venv -q "$venv"
+# pyarrow 26 needs Python 3.11 or later. An environment with an older Python is made again.
+if ! "$venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+    rm -rf "$venv"
+    "$HOME/.local/bin/uv" venv -q --python 3.12 "$venv"
 fi
 "$HOME/.local/bin/uv" pip install -q --python "$venv/bin/python" -r "$here/requirements.txt"
 # The token stays in the collector's own private file.
