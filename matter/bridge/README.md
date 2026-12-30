@@ -2,7 +2,7 @@
 
 Publishes Matter devices on MQTT in the style of Zigbee2MQTT, so the home services can use them the way they use Zigbee devices. Zigbee2MQTT and its `lzig` topics are not touched.
 
-Status on 2026-12-29: written and tested with a simulated device. Not installed on Silent, and no real device has been connected.
+Status on 2026-12-30: the Matter Server and the bridge run on Silent, without a device. All tests pass there with a simulated device. The border router is not started, Silent has no Bluetooth adapter for pairing, and no real device has been connected.
 
 How it compares with the Zigbee side, with diagrams, is in [Zigbee and Matter to MQTT](../design/design.md).
 
@@ -69,4 +69,17 @@ The end-to-end test starts the real Matter Server, the bridge, a broker and a [s
 
 ## Install
 
-The user services are in `user/`. They are prepared and have never run on Silent. The order of the steps, including the border router, is in the [plan](https://github.com/VectorMind/electro-context/blob/main/plans/2026-12/29/matter-thread-integration/plan.md).
+The user services are in `user/`. On Silent they were enabled by path on 2026-12-30:
+
+```bash
+systemctl --user enable --now ~/raspi/matter/bridge/user/matter-server.service ~/raspi/matter/bridge/user/matter-bridge.service
+```
+
+Settings of that machine are drop-ins in `~/.config/systemd/user/<service>.service.d`:
+
+| File | Content |
+| --- | --- |
+| `node.conf`, both services | `PATH` that starts with the Node.js 22 in `~/.local/opt`, because the default Node.js on Silent is 20 |
+| `test-devices.conf`, server | `ENABLE_TEST_NET_DCL=true`, to pair our own dongles |
+
+The state folders are `~/.config/matter-server`, which holds the keys of all devices, and `~/.config/matter-bridge`. The bridge logs `WebSocket Error` until the server is up, which took about 15 s. The order of the steps, including the border router, is in the [plan](https://github.com/VectorMind/electro-context/blob/main/plans/2026-12/29/matter-thread-integration/plan.md).

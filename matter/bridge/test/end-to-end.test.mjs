@@ -24,7 +24,7 @@ const freePort = () => new Promise((resolve) => {
     });
 });
 
-test("a device is paired, read, commanded and found again", {skip: !ipv6 && "no IPv6", timeout: 60_000}, async (t) => {
+test("a device is paired, read, commanded and found again", {skip: !ipv6 && "no IPv6", timeout: 240_000}, async (t) => {
     const folder = mkdtempSync(join(tmpdir(), "matter-e2e-"));
     process.env.MATTER_STORAGE_PATH = join(folder, "device");
     const {Aedes} = await import("aedes");
@@ -47,8 +47,9 @@ test("a device is paired, read, commanded and found again", {skip: !ipv6 && "no 
     const client = await mqtt.connectAsync(`mqtt://127.0.0.1:${brokerPort}`);
     client.on("message", (topic, payload, {retain}) => seen.push({topic, retain, data: payload.length ? JSON.parse(payload) : null}));
     await client.subscribeAsync("matter/#");
+    // Up to 60 s, because the Matter Server alone needs about 15 s to start on Silent.
     const until = async (what, check) => {
-        for (let i = 0; i < 150; i++) {
+        for (let i = 0; i < 600; i++) {
             const found = seen.findLast(check);
             if (found) return found;
             await new Promise((resolve) => setTimeout(resolve, 100));
