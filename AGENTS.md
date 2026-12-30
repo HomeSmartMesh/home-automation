@@ -13,6 +13,7 @@ A merged update of `package-lock.json` or `requirements.txt` changes nothing on 
 Rule of the owner, 2026-12-26. Any computer and any AI agent must be able to continue the work from a fresh clone.
 
 - Knowledge, decisions and the way of working are Markdown files on GitHub. Large originals, such as photos and measurements, are in Google Drive. A chat, an agent's own memory or a single computer is never the only place.
+- Merge what an agent learns into this repository's own documentation and knowledge, in the same change. Do not keep it in separate memory files of an agent. They are hard to maintain, and other computers and agents do not see them.
 - Rules go into `AGENTS.md` or a file it links to. A file for one tool, such as `CLAUDE.md`, only points there.
 - Use paths relative to the repository or the development folder, not the path of one computer.
 - Only disposable, generated test files stay uncommitted, in `.cache/`.
