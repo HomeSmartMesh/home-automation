@@ -8,7 +8,7 @@ If silent's disk fails today, the code comes back from GitHub, but the sensor hi
 
 As of 2026-12-28. The owner parked the rest of this plan.
 
-- [ ] Open the encrypted secrets zip in Drive once with its password. It is the only copy since the unencrypted one on silent was deleted on 2026-12-28.
+- [x] Open the encrypted secrets zip in Drive once with its password. The owner confirmed on 2026-12-30 that this is tested. It is the only copy since the unencrypted one on silent was deleted on 2026-12-28.
 - [ ] Make a new secrets zip. The one of 2026-12-28 was made just before the Firebase key and the list of approved phones moved to the Home API. It holds both in their old places, `~/apps/agent-runner/private` and `~/.config/agent-runner/devices.json`.
 - [ ] Copy the sensor history from `~/backups/sensor-history` on silent to OneDrive, by the owner.
 - [ ] Later: export the finished month every month, and schedule the machine bundle.

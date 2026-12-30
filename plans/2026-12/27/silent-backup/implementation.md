@@ -17,3 +17,5 @@ Status: Open
 2026-12-28, evening: Compared silent with GitHub. Every checkout is committed and pushed. The files that are in no repository are now in Google Drive, `Projects/home-automation/silent/server-files-2026-12-28`.
 
 2026-12-28, evening: The unencrypted secrets zip on silent is deleted, with the owner's approval. Before that, all 42 files in the encrypted zip in Drive had the same names and sizes. That it opens with the password isn't confirmed.
+
+2026-12-30: The owner confirmed having tested the encrypted secrets zip in Drive. A restore from it has not been tested.
