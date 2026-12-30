@@ -8,21 +8,25 @@ https://10.0.0.91:8443 {
 	bind 10.0.0.91
 	tls internal
 
-	# The agents can do anything on Silent. The Home API passes their chat on only for approved devices with the role admin.
+	# Port 8078 is the entrance of the Home API for other devices. It answers only approved devices, by their role.
+	# Port 8077 needs no key and is for programs on Silent. Never send requests of other devices there.
 	@api {
 		remote_ip 10.0.0.0/24 10.200.200.0/24
 		path /api/home/v1/* /api/agents/v1/*
 	}
 	handle @api {
-		reverse_proxy 127.0.0.1:8077
+		reverse_proxy 127.0.0.1:8078
 	}
 
-	# New versions of the Home App, published by its build. The APK holds no secrets, and Android checks its signature.
+	# New versions of the Home App, published by its build, for approved devices. A new phone gets its first one from Google Drive.
 	@app {
 		remote_ip 10.0.0.0/24 10.200.200.0/24
 		path /api/app/v1/*
 	}
 	handle @app {
+		forward_auth 127.0.0.1:8078 {
+			uri /api/home/v1/devices/me
+		}
 		uri strip_prefix /api/app/v1
 		root * {$HOME}/.local/share/home-app
 		header Cache-Control no-cache

@@ -4,6 +4,7 @@
   "agents": {"port": 8095, "key_file": "~/.config/agent-runner/app.key"},
   "client_id": "home-automation-api",
   "listen_port": 8077,
+  "gateway_port": 8078,
   "allow_writes": false,
   "command_timeout_seconds": 25,
   "light": {

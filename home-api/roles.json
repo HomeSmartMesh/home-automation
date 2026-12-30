@@ -1,0 +1,4 @@
+{
+  "admin": ["home", "agents", "notifications"],
+  "user": ["home"]
+}

@@ -13,11 +13,12 @@ import yaml
 
 from agent_chat import AgentChat
 from app_release import app_release
+from attestation import Attestation, Unavailable
 from battery_changes import BatteryChanges
 from battery_detection import BatteryDetection
 from battery_monitor import BatteryMonitor
 from device_health import DeviceHealth
-from devices import Devices
+from devices import Devices, parts
 from radiator_health import RadiatorHealth
 from heating_control import HeatingControl, ValveRecovery
 from hue_read import HueReader
@@ -37,6 +38,22 @@ from zigbee_join import ZigbeeJoin
 PREFIX = "/api/home/v1"
 AGENTS = "/api/agents/v1/"
 LAN_PRINCIPAL = "home-lan"
+SIGN_IN = {prefix + "devices/" + call for prefix in (PREFIX + "/", AGENTS) for call in ("challenge", "hello", "login")}
+
+
+class Entrance(ThreadingHTTPServer):
+    """The way in for other devices, which need a key. Only the gateway uses it.
+
+    The gateway runs on this machine too, so the address of a request doesn't tell where it came from. The port does.
+    """
+    needs_key = True
+
+    def __init__(self, port, inside):
+        self.inside = inside
+        super().__init__(("127.0.0.1", port), Handler)
+
+    def __getattr__(self, name):    # Everything else is shared with the server for programs on this machine.
+        return getattr(self.__dict__["inside"], name)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -88,6 +105,18 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             raise RequestError(400, "Invalid JSON") from None
 
+    def signed_in(self):
+        """The device whose session the request carries."""
+        scheme, _, key = self.headers.get("Authorization", "").partition(" ")
+        device = self.server.devices.check(key) if scheme == "Bearer" and key else None
+        if not device:
+            raise RequestError(401, "A valid key is needed")
+        return device
+
+    def may(self, part):
+        """Programs on this machine have no device and may do everything."""
+        return self.device is None or part in parts(self.device["role"])
+
     def device_api(self, method, route):
         """Sign-in of devices with their own key, and the chat with the agents, which needs one."""
         body = self.body(100_000) if method == "POST" else None
@@ -96,25 +125,29 @@ class Handler(BaseHTTPRequestHandler):
         devices = self.server.devices
         try:
             if method == "POST" and route == "devices/hello":
-                return self.json_response(200, devices.hello(body.get("key"), body.get("model")))
+                return self.json_response(200, devices.hello(
+                    body.get("key"), body.get("model"), body.get("certificates"), body.get("challenge")))
+            if method == "POST" and route == "devices/challenge":
+                return self.json_response(200, devices.challenge())
             if method == "POST" and route == "devices/login":
                 session = devices.login(body.get("nonce"), body.get("signature"))
                 if not session:
                     raise RequestError(401, "The device could not sign in")
                 return self.json_response(200, session)
-            scheme, _, key = self.headers.get("Authorization", "").partition(" ")
-            device = devices.check(key) if scheme == "Bearer" and key else None
-            if not device:
-                raise RequestError(401, "A valid key is needed")
+            device = self.signed_in()
+            if method == "GET" and route == "devices/me":
+                return self.json_response(200, {"role": device["role"], "parts": parts(device["role"])})
             if method == "POST" and route == "devices/push":
                 devices.register_push(device["id"], body.get("token"))
                 return self.json_response(200, {"ok": True})
         except ValueError as error:
             raise RequestError(400, str(error)) from None
+        except Unavailable as error:
+            raise RequestError(503, str(error)) from None
         if route.startswith("devices/") or self.server.agent_chat is None:
             raise RequestError(404, "Route not found")
-        if device["role"] != "admin":
-            raise RequestError(403, "The agents need a key with the admin role")
+        if "agents" not in parts(device["role"]):
+            raise RequestError(403, "The role of this device doesn't get the agents")
         self.json_response(*self.server.agent_chat.forward(method, route, body))
 
     def events(self, principal):
@@ -141,10 +174,13 @@ class Handler(BaseHTTPRequestHandler):
             with state.changed:
                 state.changed.wait_for(lambda: state.revision != snapshot["revision"], timeout=2)
             silent += 1
+            if self.device and not self.server.devices.approved_id(self.device["id"]):
+                return
 
     def handle_api(self, method):
         url = urlsplit(self.path)
         path = url.path
+        self.device = None
         try:
             if path == "/healthz" and method == "GET":
                 self.json_response(200, {
@@ -152,6 +188,13 @@ class Handler(BaseHTTPRequestHandler):
                 })
                 return
             self.check_origin()
+            if getattr(self.server, "needs_key", False) and path not in SIGN_IN:
+                device = self.signed_in()
+                if not device["hardware"]:
+                    raise RequestError(403, "This phone needs the newest Home App and a new approval")
+                self.device = device
+                if not path.startswith(AGENTS) and not path.startswith(PREFIX + "/devices/") and not self.may("home"):
+                    raise RequestError(403, "The role of this device doesn't get the home")
             principal = LAN_PRINCIPAL
             state = self.server.state
             if path.startswith(AGENTS):
@@ -163,15 +206,18 @@ class Handler(BaseHTTPRequestHandler):
             elif method == "GET" and path == PREFIX + "/state":
                 self.json_response(200, {
                     **state.snapshot(principal), "app": app_release(self.server.app_release_path),
-                    "unreadWarnings": self.server.warning_store.unread(),
+                    # There is one read mark for the whole home, and only devices that are notified see and set it.
+                    "unreadWarnings": self.server.warning_store.unread() if self.may("notifications") else 0,
                 })
             elif method == "GET" and path == PREFIX + "/device-health":
                 snapshot = self.server.device_health.snapshot(state.broker_connected(), state.zigbee_healthy)
                 snapshot["join"] = self.server.zigbee_join.snapshot()
                 self.json_response(200, self.server.radiators.attach(snapshot))
             elif method == "GET" and path == PREFIX + "/warnings":
-                self.json_response(200, {**self.server.window_drops.snapshot(),
-                                         "warnings": self.server.warning_store.snapshot()})
+                warnings = self.server.warning_store.snapshot()
+                if not self.may("notifications"):
+                    warnings = [{**warning, "read": True} for warning in warnings]
+                self.json_response(200, {**self.server.window_drops.snapshot(), "warnings": warnings})
             elif method == "GET" and path == PREFIX + "/services":
                 if self.server.service_health is None:
                     raise RequestError(404, "Service diagnostics are disabled")
@@ -215,7 +261,10 @@ class Handler(BaseHTTPRequestHandler):
                 PREFIX + "/device-health/configure", PREFIX + "/device-health/join",
                 PREFIX + "/device-health/join/close", PREFIX + "/warnings/read",
             ):
-                self.authorize_write()
+                if self.device is None:
+                    self.authorize_write()
+                elif path == PREFIX + "/warnings/read" and not self.may("notifications"):
+                    raise RequestError(403, "The role of this device doesn't mark warnings as read")
                 body = self.body(4096)
                 if path == PREFIX + "/lighting/commands":
                     self.json_response(200, state.lighting.submit(body))
@@ -492,7 +541,7 @@ def main():
         server.radiators = radiators
         server.room_history = RoomHistory(state, config.get("socket_history"), influx_token)
         server.warning_store = WarningStore(args.database)
-        server.devices = Devices(args.database)
+        server.devices = Devices(args.database, Attestation())
         server.agent_chat = AgentChat(**config["agents"]) if config.get("agents") else None
         server.window_drops = WindowDrops(
             config.get("window_temperature_sensors"), state.aperture_rooms,
@@ -517,9 +566,15 @@ def main():
             outdoor_weather.start()
         if service_health:
             service_health.start()
+        entrance = Entrance(config["gateway_port"], server) if config.get("gateway_port") else None
+        if entrance:
+            threading.Thread(target=entrance.serve_forever, name="gateway-entrance", daemon=True).start()
         try:
             server.serve_forever()
         finally:
+            if entrance:
+                entrance.shutdown()
+                entrance.server_close()
             retro_stop.set()
             radiators.stop()
             if service_health:

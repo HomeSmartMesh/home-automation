@@ -1,9 +1,11 @@
 import base64
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -15,8 +17,10 @@ from unittest import mock
 
 import notify
 from agent_chat import AgentChat
-from devices import OPENSSL, PURPOSE, Devices, code, decode_key
-from server import Handler
+from attestation import Attestation
+from devices import OPENSSL, PURPOSE, Devices, code, decode_key, device_id
+from server import Entrance, Handler
+from test_attestation import Maker
 
 ROOT = Path(__file__).resolve().parent
 
@@ -49,7 +53,10 @@ class DevicesTest(unittest.TestCase):
         self.home = Path(folder.name)
         self.stand = self.serve(Stand, calls=[], status=200)
         (self.home / "app.key").write_text("runner-key\n")
-        self.devices = Devices(self.home / "state.db")
+        self.maker = Maker()
+        self.revoked = {}
+        self.devices = Devices(self.home / "state.db",
+                               Attestation(self.maker.roots(self.home / "roots.pem"), lambda: {"entries": self.revoked}))
         self.server = self.serve(Handler, origin=None, write_token=None, devices=self.devices, state=SimpleNamespace(),
                                  agent_chat=AgentChat(self.stand.server_port, self.home / "app.key"))
 
@@ -60,10 +67,10 @@ class DevicesTest(unittest.TestCase):
         self.addCleanup(lambda: (server.shutdown(), server.server_close()))
         return server
 
-    def request(self, path, body=None, key=None, kind="application/json"):
+    def request(self, path, body=None, key=None, kind="application/json", port=None):
         if not path.startswith("/"):
             path = "/api/agents/v1/" + path
-        request = urllib.request.Request(f"http://127.0.0.1:{self.server.server_port}{path}",
+        request = urllib.request.Request(f"http://127.0.0.1:{port or self.server.server_port}{path}",
                                          data=None if body is None else json.dumps(body).encode(),
                                          headers={"Content-Type": kind, **({"Authorization": f"Bearer {key}"} if key else {})})
         try:
@@ -78,8 +85,14 @@ class DevicesTest(unittest.TestCase):
         openssl("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", private)
         return private, base64.b64encode(openssl("pkey", "-in", private, "-pubout", "-outform", "DER")).decode()
 
-    def hello(self, key, path="devices/hello"):
-        return self.request(path, {"key": key, "model": "Phone <1>"})
+    def hello(self, key, path="devices/hello", **proof):
+        return self.request(path, {"key": key, "model": "Phone <1>", **proof})
+
+    def prove(self, key, path="devices/hello", **changes):
+        """A new phone gets a number, makes its key with it and sends the certificates."""
+        challenge = self.request("devices/challenge", {})[1]["challenge"]
+        chain = self.maker.chain(base64.b64decode(key), base64.b64decode(challenge), **changes)
+        return self.hello(key, path, certificates=chain, challenge=challenge)
 
     def login(self, nonce, private, purpose=PURPOSE):
         signature = base64.b64encode(openssl("dgst", "-sha256", "-sign", private, given=f"{purpose}\n{nonce}".encode())).decode()
@@ -91,28 +104,34 @@ class DevicesTest(unittest.TestCase):
 
     def signed_in(self, name, role="admin"):
         private, key = self.phone(name)
-        self.hello(key)
+        self.prove(key)
         self.devices.approve(code(decode_key(key)), name, role)
         return self.login(self.hello(key)[1]["nonce"], private)[1]["session"]
 
     def test_a_phone_signs_in_with_its_own_key(self):
         private, key = self.phone("mine")
         other, stranger = self.phone("other")
+        self.assertEqual(self.hello(key), (200, {"approved": False, "proof": True}))
+        self.assertNotIn(code(decode_key(key)), self.owner("list").stdout)
+        self.assertEqual(self.prove(key), (200, {"approved": False}))
         self.assertEqual(self.hello(key), (200, {"approved": False}))
-        self.assertEqual(self.hello(stranger, "/api/home/v1/devices/hello")[1], {"approved": False})
+        self.assertEqual(self.prove(stranger, "/api/home/v1/devices/hello")[1], {"approved": False})
         self.assertEqual(self.hello("AAAA")[0], 400)
         self.assertEqual(self.login("made-up", private)[0], 401)
         shown = code(decode_key(key))
         self.assertIn(shown, self.owner("list").stdout)
         self.assertNotEqual(self.owner("approve", "AAAA-AAAA-AAAA").returncode, 0)
-        self.assertEqual(self.owner("approve", shown.lower(), "--name", "mine").stdout, "mine (Phone 1) is approved as admin\n")
-        self.assertIn("already in use", self.owner("approve", code(decode_key(stranger)), "--name", "mine").stderr)
+        self.assertIn("name the role", self.owner("approve", shown, "--name", "mine").stderr)
+        self.assertEqual(self.owner("approve", shown.lower(), "--name", "mine", "--role", "admin").stdout,
+                         "mine (Phone 1) is approved as admin\n")
+        self.assertIn("StrongBox", self.owner("list").stdout)
+        self.assertIn("already in use", self.owner("approve", code(decode_key(stranger)), "--name", "mine", "--role", "user").stderr)
         self.assertEqual(self.hello(stranger)[1], {"approved": False})
         self.assertEqual(self.login(self.hello(key)[1]["nonce"], other)[0], 401)
         self.assertEqual(self.login(self.hello(key)[1]["nonce"], private, "something else")[0], 401)
         nonce = self.hello(key)[1]["nonce"]
         status, session = self.login(nonce, private)
-        self.assertEqual(status, 200)
+        self.assertEqual((status, session["role"], session["parts"]), (200, "admin", ["home", "agents", "notifications"]))
         self.assertEqual(self.login(nonce, private)[0], 401)
         self.assertEqual(self.request("conversations", key=session["session"])[0], 200)
         self.assertEqual(self.request("status", key="x" + session["session"])[0], 401)
@@ -120,12 +139,93 @@ class DevicesTest(unittest.TestCase):
         self.assertEqual(self.request("status", key=session["session"])[0], 401)
 
     def test_waiting_phones_go_after_a_while(self):
-        for number in range(25):
-            self.devices.hello(self.phone(f"p{number}")[1] if number < 2 else
-                               base64.b64encode(decode_key(self.phone("x")[1])).decode(), "x")
+        with mock.patch.object(self.devices, "_proven", return_value="TEE"):
+            for number in range(25):
+                self.devices.hello(self.phone("x")[1], "x", [])
         self.assertEqual(len(self.devices.pending()), 20)
         with mock.patch("devices.time.time", return_value=4_000_000_000):
             self.assertEqual(self.devices.pending(), [])
+
+    def test_a_phone_that_comes_back_keeps_its_code(self):
+        key = self.phone("mine")[1]
+        self.prove(key)
+        now = time.time()
+        with mock.patch("devices.time.time", return_value=now + 86400):
+            self.assertEqual(self.devices.pending(), [])
+            self.assertEqual(self.devices.hello(key, "x"), {"approved": False})
+            self.assertEqual(len(self.devices.pending()), 1)
+
+    def test_only_a_fresh_proof_counts(self):
+        key, other = self.phone("mine")[1], self.phone("other")[1]
+        self.assertIn("secure hardware", self.prove(key, level=0)[1]["error"])
+        challenge = self.request("devices/challenge", {})[1]["challenge"]
+        chain = self.maker.chain(base64.b64decode(key), base64.b64decode(challenge))
+        self.assertEqual(self.hello(other, certificates=chain, challenge=challenge)[0], 400)
+        self.assertEqual(self.hello(key, certificates=chain, challenge=base64.b64encode(b"x" * 32).decode())[0], 400)
+        for wrong in ("text", [1], [], None):
+            self.assertIn(self.hello(key, certificates=wrong, challenge=challenge)[0], (200, 400))
+        self.assertEqual(self.devices.pending(), [])
+        self.assertEqual(self.hello(key, certificates=chain, challenge=challenge), (200, {"approved": False}))
+        self.assertEqual(self.hello(other, certificates=chain, challenge=challenge)[0], 400)
+        self.devices.attestation.fetch, self.devices.attestation.fetched = mock.Mock(side_effect=OSError), 0
+        self.assertEqual(self.prove(other)[0], 503)
+
+    def entrance(self):
+        """The entrance of the gateway, with a stand-in for the home."""
+        self.server.state = SimpleNamespace(snapshot=lambda principal: {"rooms": 7}, broker_connected=lambda: True,
+                                            lighting=SimpleNamespace(submit=lambda body: {"results": [body]}))
+        self.server.app_release_path = self.home / "none"
+        self.server.warning_store = SimpleNamespace(
+            unread=lambda: 2, snapshot=lambda: [{"id": 1, "read": False}], mark_read=lambda ids: {"unread": 0})
+        self.server.window_drops = SimpleNamespace(snapshot=lambda: {"available": True})
+        entrance = Entrance(0, self.server)
+        threading.Thread(target=entrance.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (entrance.shutdown(), entrance.server_close()))
+        return entrance.server_port
+
+    def test_other_devices_need_a_key_and_programs_on_silent_do_not(self):
+        port, api = self.entrance(), "/api/home/v1/"
+        lamp = {"scope": "light", "id": "1"}
+        self.assertEqual(self.request(api + "state")[1]["unreadWarnings"], 2)
+        self.assertEqual(self.request(api + "lighting/commands", lamp)[0], 200)
+        for path, body in (("state", None), ("health", None), ("events", None), ("warnings", None), ("devices/me", None),
+                           ("lighting/commands", lamp), ("device-health/join", {}), ("devices/push", {"token": "x" * 30}),
+                           ("devices/hello/", {}), ("devices/hello/../../state", None)):
+            self.assertEqual(self.request(api + path, body, port=port)[0], 401, path)
+            self.assertEqual(self.request(api + path, body, "wrong", port=port)[0], 401, path)
+        self.assertEqual(self.request("/healthz", port=port)[0], 200)
+        self.assertEqual(self.request("status", port=port)[0], 401)
+        self.assertEqual(self.request(api + "devices/challenge", {}, port=port)[0], 200)
+
+        admin, user = self.signed_in("mine"), self.signed_in("guest", "user")
+        self.assertEqual(self.request(api + "devices/me", key=user, port=port), (200, {"role": "user", "parts": ["home"]}))
+        for session, unread, agents, mark in ((admin, 2, 200, 200), (user, 0, 403, 403)):
+            status, state = self.request(api + "state", key=session, port=port)
+            self.assertEqual((status, state["rooms"], state["unreadWarnings"]), (200, 7, unread))
+            self.assertEqual(self.request(api + "warnings", key=session, port=port)[1]["warnings"][0]["read"], unread == 0)
+            self.assertEqual(self.request(api + "warnings/read", {"ids": [1]}, session, port=port)[0], mark)
+            self.assertEqual(self.request(api + "lighting/commands", lamp, session, port=port)[0], 200)
+            self.assertEqual(self.request("status", key=session, port=port)[0], agents)
+        self.devices.remove("guest")
+        self.assertEqual(self.request(api + "state", key=user, port=port)[0], 401)
+        with mock.patch("server.parts", return_value=[]):
+            self.assertEqual(self.request(api + "state", key=admin, port=port)[0], 403)
+
+    def test_a_key_from_before_the_proof_reaches_only_the_agents_of_the_old_way(self):
+        port = self.entrance()
+        private, key = self.phone("old")
+        file = self.home / "old.db"
+        with sqlite3.connect(file) as db:
+            db.execute("CREATE TABLE devices (id TEXT PRIMARY KEY, key TEXT NOT NULL, model TEXT NOT NULL, seen_at INTEGER NOT NULL,"
+                       " approved_at INTEGER, name TEXT UNIQUE, role TEXT, push_token TEXT)")
+            db.execute("INSERT INTO devices VALUES (?,?,'Phone',1,1,'old','admin',NULL)", (device_id(decode_key(key)), key))
+        db.close()
+        self.server.devices = Devices(file)
+        session = self.login(self.hello(key)[1]["nonce"], private)[1]["session"]
+        self.assertEqual(self.request("status", key=session)[0], 200)
+        self.assertEqual(self.request("status", key=session, port=port)[0], 403)
+        self.assertEqual(self.request("/api/home/v1/state", key=session, port=port)[0], 403)
+        self.assertEqual(self.request("/api/home/v1/devices/me", key=session, port=port)[0], 403)
 
     def test_the_chat_needs_an_admin_and_passes_through(self):
         self.assertEqual(self.request("status")[0], 401)

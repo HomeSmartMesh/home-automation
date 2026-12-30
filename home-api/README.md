@@ -39,7 +39,7 @@ Verify the Caddy Linux binary against the [official release checksums](https://g
 
 For Android, copy only the public root from `~/.local/share/home-console-ingress/caddy/pki/authorities/local/root.crt` and package it with the app for the scoped Silent host. Keep Caddy's CA data directory protected and persistent. The [Home Console build instructions](https://github.com/HomeSmartMesh/home-console/tree/main/android) describe generating those resources.
 
-The gateway also serves `/api/app/v1/`, the newest builds of the Home App from `~/.local/share/home-app`, to the home subnet and the VPN without a key. The app's own build fills that folder. Every `/api/home/v1/state` carries the newest version as `app`, with the fields of `version.json`, or `null` when there is none. After a change to `user/silent.Caddyfile`, copy it to `~/.config/home-automation-api/Caddyfile` and restart `home-api-gateway.service`. [Plan in Home Console](https://github.com/HomeSmartMesh/home-console/blob/main/plans/2026-12/27/in-app-updates/plan.md)
+The gateway also serves `/api/app/v1/`, the newest builds of the Home App from `~/.local/share/home-app`, to approved devices on the home subnet and the VPN. The app's own build fills that folder. Every `/api/home/v1/state` carries the newest version as `app`, with the fields of `version.json`, or `null` when there is none. After a change to `user/silent.Caddyfile`, copy it to `~/.config/home-automation-api/Caddyfile` and restart `home-api-gateway.service`. [Plan in Home Console](https://github.com/HomeSmartMesh/home-console/blob/main/plans/2026-12/27/in-app-updates/plan.md)
 
 The five configured room reports are returned in `heatingRooms`. Each includes a `humidityPct` reading with a value from 0 to 100 and the usual observation metadata. Humidity comes from the same `ambient_topic` as room temperature and can update independently. If a gateway combines cached fields in one payload, its `last_seen` describes device activity and may be newer than an individual sensor measurement. Rooms with a sensor on the radiator metal set `radiator_topic` and also return `radiatorC`, which counts as fresh for 35 minutes. Other rooms omit the field. The legacy `heating` object still addresses the living room for existing clients. Room controls and presets are exposed separately from the legacy command path. Add new room mappings through `heating_rooms` in the deployment config.
 
@@ -51,33 +51,58 @@ The Hue reader uses the existing paired bridge credential from the path in `HOME
 
 ## Devices and notifications
 
-The Home API is the one place that knows devices, keys and roles. They are in the table `devices` of its SQLite database. SSH and programs on Silent itself are not limited.
+The Home API is the one place that knows devices, keys and roles. They are in the table `devices` of its SQLite database. Everything behind it, such as agent-runner, only learns that a request is allowed. SSH and programs on Silent itself are not limited. [Concept, decisions and state](https://github.com/HomeSmartMesh/home-console/blob/main/plans/2026-12/30/device-keys-and-roles/plan.md)
 
-A phone makes a key in its own secure hardware, and shows a code. The owner approves it on Silent:
+### Two entrances
+
+| Entrance | For | Asks for |
+| --- | --- | --- |
+| Port 8078, `gateway_port` | Other devices. Only the gateway uses it | A signed-in device. Without one, only `devices/challenge`, `devices/hello` and `devices/login` answer |
+| Port 8077, `listen_port` | Programs on Silent | Nothing |
+
+Both ports listen on loopback only. The gateway runs on Silent too, so its requests also come from loopback, and the address says nothing about where a request began. That is why the port decides, and not the address or a header. **A server that passes on requests of other devices to 8077 opens the Home API to them.**
+
+| Program on Silent that uses 8077 | Reachable from other devices? |
+| --- | --- |
+| `monitor/check.py`, for the warnings and the agents | No |
+| `home-mcp`, the tool for agents | Yes, without a key, for everything it offers |
+| `home-3d`, the 3D view | Yes, without a key. It passes on the state, the events and light commands |
+| `user/update-lighting.sh`, to check a deployment | No |
+
+The last column is for a later step. The Home Webapp doesn't use the Home API today. It switches over MQTT.
+
+### Devices and roles
+
+A phone makes a key in its own secure hardware, proves that with [certificates from Google](https://developer.android.com/privacy-and-security/security-key-attestation) and shows a code. `attestation.py` checks the proof. It also refuses phones with an unlocked bootloader, and certificates on Google's list of revoked ones, which it reads once a day when a new phone comes. The owner approves the code on Silent:
 
 ```sh
-~/raspi/home-api/devices.py approve ABCD-EFGH-JKLM --name my-phone   # --role user, otherwise admin
+~/raspi/home-api/devices.py approve ABCD-EFGH-JKLM --name my-phone --role admin   # or user
 ~/raspi/home-api/devices.py list
 ~/raspi/home-api/devices.py remove my-phone
 ```
 
-| Role | May |
-| --- | --- |
-| `admin` | Chat with the agents, and gets notifications |
-| `user` | Sign in. Nothing more yet |
+[roles.json](roles.json) says what each role gets. The service reads it at every request, from its own copy beside `server.py`. `notify.py` reads the one in the checkout.
 
-Reading the home and its light, heating and socket commands still need no key, because the web pages and the tablet have none. The owner accepts that on the home network, decided on 2026-12-28.
+| Part | Contains |
+| --- | --- |
+| `home` | Everything of `/api/home/v1`, and the updates of the app |
+| `agents` | The chat with the agents |
+| `notifications` | Notifications on the phone, the dot for unread warnings, and marking them as read |
+
+Keys that were approved before the proof existed can still use the agents through 8077, but nothing through 8078.
 
 | Call | Does |
 | --- | --- |
-| `POST /devices/hello` | Body `{"key", "model"}` with the public key of the device, P-256, X.509 DER in base64. Returns `{"approved": false}`, and the device then waits 15 minutes for the owner, or `{"approved": true, "nonce"}` |
-| `POST /devices/login` | Body `{"nonce", "signature"}`, the signature in base64, ECDSA with SHA-256 in DER, over the text `agent-runner sign-in v1`, a line feed and the nonce. Returns `{"session", "seconds"}`. The session is the bearer key for the other calls. Sign in again after a 401 |
+| `POST /devices/challenge` | Returns `{"challenge"}`, a number in base64. The device makes its key with it. It works once and for 10 minutes |
+| `POST /devices/hello` | Body `{"key", "model"}` with the public key of the device, P-256, X.509 DER in base64. Returns `{"approved": true, "nonce"}`, or `{"approved": false}` while it waits for the owner. The owner can approve it for 15 minutes after its last call. `{"approved": false, "proof": true}` asks for a new key and its proof: the same call with `certificates`, the chain in base64 DER, and `challenge` |
+| `POST /devices/login` | Body `{"nonce", "signature"}`, the signature in base64, ECDSA with SHA-256 in DER, over the text `agent-runner sign-in v1`, a line feed and the nonce. Returns `{"session", "seconds", "role", "parts"}`. The session is the bearer key for the other calls. Sign in again after a 401 |
+| `GET /devices/me` | With a session. Returns `{"role", "parts"}`. The gateway asks it before it serves an update of the app |
 | `POST /devices/push` | With a session. Body `{"token"}` with the Firebase token of the device. Send it after each start of the app and when Firebase changes it |
-| Any other below `/api/agents/v1` | With a session and the role `admin`. The Home API passes it on to agent-runner, which keeps the chats and [describes the calls](https://github.com/VectorMind/agent-runner/blob/main/api.md). `agents` in `config.json` names its port and key |
+| Any other below `/api/agents/v1` | With a session and the part `agents`. The Home API passes it on to agent-runner, which keeps the chats and [describes the calls](https://github.com/VectorMind/agent-runner/blob/main/api.md). `agents` in `config.json` names its port and key |
 
 The device calls work below `/api/home/v1` and, for installed apps, below `/api/agents/v1`. The code of a device is the first 12 characters of the base32 SHA-256 of its public key, as `ABCD-EFGH-JKLM`. A device computes it itself, and never shows one it was sent. A nonce works once and for a minute, a session for an hour. Sessions end when the service restarts.
 
-`notify.py "Title" "Text"` is the only way from Silent to the phones, for the warnings and for the agents. It sends to approved devices with the role `admin` through Firebase Cloud Messaging, so it arrives without a connection to Silent, and Google sees the text. Its hours are in `alerts/config.json`. It runs as a program and not as a call to the service, so that a warning about the Home API itself gets through. The channel is `answers`. With `--conversation` the data holds `conversation`, and a tap opens that chat. `--check` lets Firebase check everything without sending. The key of the Firebase service account is `~/.config/home-automation-api/firebase-key.json`, secret.
+`notify.py "Title" "Text"` is the only way from Silent to the phones, for the warnings and for the agents. It sends to approved devices whose role gets `notifications` through Firebase Cloud Messaging, so it arrives without a connection to Silent, and Google sees the text. Its hours are in `alerts/config.json`. It runs as a program and not as a call to the service, so that a warning about the Home API itself gets through. The channel is `answers`. With `--conversation` the data holds `conversation`, and a tap opens that chat. `--check` lets Firebase check everything without sending. The key of the Firebase service account is `~/.config/home-automation-api/firebase-key.json`, secret.
 
 ## Warnings
 

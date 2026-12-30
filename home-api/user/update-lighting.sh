@@ -22,11 +22,11 @@ fi
 source_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 runtime="$HOME/.local/share/home-automation-api/runtime"
 config="$HOME/.config/home-automation-api/config.json"
-files="server.py app_release.py state.py outdoor_weather.py hue_read.py lighting.py retro_light.py zigbee_health.py zigbee_join.py window_drops.py warning_store.py devices.py agent_chat.py device_health.py radiator_health.py service_health.py heating_control.py socket_history.py room_history.py battery_monitor.py battery_changes.py battery_detection.py battery-inventory.yaml"
+files="server.py app_release.py state.py outdoor_weather.py hue_read.py lighting.py retro_light.py zigbee_health.py zigbee_join.py window_drops.py warning_store.py devices.py roles.json attestation.py attestation-roots.pem agent_chat.py device_health.py radiator_health.py service_health.py heating_control.py socket_history.py room_history.py battery_monitor.py battery_changes.py battery_detection.py battery-inventory.yaml"
 unit=home-api.service
 
-if ! "$runtime/.venv/bin/python" -c "import yaml" 2>/dev/null; then
-    printf '%s\n' 'Install the pinned PyYAML wheel in the service venv before refreshing.' >&2
+if ! "$runtime/.venv/bin/python" -c "import yaml, cryptography" 2>/dev/null; then
+    printf '%s\n' 'Install the pinned packages of requirements.txt in the service venv before refreshing.' >&2
     exit 1
 fi
 backup=$(mktemp -d "$HOME/.local/share/home-automation-api/before-lighting.XXXXXXXX")
@@ -92,7 +92,7 @@ if config["heating_target_source"] == "eurotronic_display":
         room.pop("valve_diagnostics_topic", None)
 config["valve_recovery_rooms"] = template.get("valve_recovery_rooms", {})
 config["radiator_health_rooms"] = template.get("radiator_health_rooms", {})
-for key in ("window_temperature_sensors", "outdoor_temperature_topic", "agents"):
+for key in ("window_temperature_sensors", "outdoor_temperature_topic", "agents", "gateway_port"):
     config[key] = template[key]
 for key in ("topic", "radiator_topic", "valve", "command_timeout_seconds", "fresh_seconds", "presets", "control_step_c"):
     config["heating"][key] = template["heating"][key]
