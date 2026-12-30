@@ -1,0 +1,19 @@
+[Unit]
+Description=Matter Server, commissions the Matter devices and keeps their connections
+
+[Service]
+Type=simple
+UMask=0077
+WorkingDirectory=%h/raspi/matter/bridge
+StateDirectory=matter-server
+# The WebSocket controls every device and has no sign-in, so it listens on this machine only.
+ExecStart=/usr/bin/env node node_modules/matter-server/dist/esm/MatterServer.js --storage-path %S/matter-server --listen-address 127.0.0.1 --port 5580
+# To also accept devices with test certificates, add Environment=ENABLE_TEST_NET_DCL=true in a drop-in.
+# This is checked only during pairing and changes nothing for certified devices.
+# For commissioning over Bluetooth, add Environment=BLUETOOTH_ADAPTER=0 there.
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

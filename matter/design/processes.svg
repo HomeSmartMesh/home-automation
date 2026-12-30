@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1076" height="842" viewBox="0 0 1076 842" role="img" aria-labelledby="title description">
+  <title id="title">Zigbee and Matter to MQTT</title>
+  <desc id="description">Two columns with the same layers. Zigbee devices reach the Sonoff dongle, and one process, Zigbee2MQTT, does the network, device control and translation. Matter devices reach the Nordic dongle, and three processes share the work: the OpenThread Border Router container, the Matter Server and our bridge. Both publish to the same Mosquitto broker, on lzig and on matter, and the home services read from there. Commands travel back the same way.</desc>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="5" refY="3" orient="auto" viewBox="0 0 6 6"><path d="M1 1L5 3L1 5" fill="none" stroke="#5b6f64" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></marker><marker id="c" markerWidth="8" markerHeight="8" refX="5" refY="3" orient="auto" viewBox="0 0 6 6"><path d="M1 1L5 3L1 5" fill="none" stroke="#a15c2f" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+  <rect x="1" y="1" width="1074" height="840" rx="18" fill="#f3f5ef" stroke="#d7dfd7"/>
+  <g font-family="system-ui, 'Segoe UI', sans-serif">
+  <text x="36" y="42" font-size="22" font-weight="650" fill="#182c23">Zigbee and Matter to MQTT</text>
+  <path d="M610 37H648" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="656" y="41" font-size="13" fill="#405b4c">Readings</text>
+  <path d="M734 37H772" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <text x="780" y="41" font-size="13" fill="#405b4c">Commands</text>
+  <rect x="868" y="29" width="16" height="16" rx="3" fill="#fbf1dc" stroke="#d9b56a"/>
+  <text x="890" y="41" font-size="13" fill="#405b4c">Our code</text>
+  <rect x="962" y="29" width="16" height="16" rx="3" fill="#e1ebe0" stroke="#8fb098" stroke-width="1.6"/>
+  <text x="984" y="41" font-size="13" fill="#405b4c">Process</text>
+  <text x="360" y="84" font-size="16" fill="#31594a" font-weight="650" text-anchor="middle">Zigbee, running today</text>
+  <text x="825" y="84" font-size="16" fill="#31594a" font-weight="650" text-anchor="middle">Matter over Thread, prepared</text>
+  <text x="36" y="135" font-size="14" fill="#31594a" font-weight="650">Devices</text>
+  <text x="36" y="223" font-size="14" fill="#31594a" font-weight="650">Radio</text>
+  <text x="36" y="339" font-size="14" fill="#31594a" font-weight="650">Network</text>
+  <text x="36" y="458.5" font-size="14" fill="#31594a" font-weight="650">Device</text>
+  <text x="36" y="475.5" font-size="14" fill="#31594a" font-weight="650">control</text>
+  <text x="36" y="595" font-size="14" fill="#31594a" font-weight="650">Translation</text>
+  <text x="36" y="705" font-size="14" fill="#31594a" font-weight="650">Broker</text>
+  <text x="36" y="791" font-size="14" fill="#31594a" font-weight="650">Services</text>
+  <rect x="150" y="104" width="420" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="360" y="126.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Sensors, valves, plugs, buttons</text>
+  <text x="360" y="143.5" font-size="12" fill="#405b4c" text-anchor="middle">Speak Zigbee</text>
+  <rect x="610" y="104" width="430" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="825" y="126.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Sensors, plugs, buttons</text>
+  <text x="825" y="143.5" font-size="12" fill="#405b4c" text-anchor="middle">Speak Matter, bought or built</text>
+  <rect x="150" y="192" width="420" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="360" y="214.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Sonoff Zigbee dongle</text>
+  <text x="360" y="231.5" font-size="12" fill="#405b4c" text-anchor="middle">Its firmware runs the Zigbee network, channel 11</text>
+  <rect x="610" y="192" width="270" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="745" y="214.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Nordic nRF52840 dongle</text>
+  <text x="745" y="231.5" font-size="12" fill="#405b4c" text-anchor="middle">Thread radio only, channel 25</text>
+  <rect x="900" y="192" width="140" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="970" y="214.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Bluetooth</text>
+  <text x="970" y="231.5" font-size="12" fill="#405b4c" text-anchor="middle">Pairing only, missing</text>
+  <rect x="150" y="284" width="420" height="342" rx="13" fill="#e1ebe0" stroke="#8fb098" stroke-width="1.6"/>
+  <text x="166" y="304" font-size="13" fill="#31594a" font-weight="650">zigbee2mqtt · system service</text>
+  <rect x="166" y="310" width="388" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="360" y="332.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">zigbee-herdsman, adapter</text>
+  <text x="360" y="349.5" font-size="12" fill="#405b4c" text-anchor="middle">Drives the dongle</text>
+  <rect x="166" y="438" width="388" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="360" y="460.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">zigbee-herdsman, controller</text>
+  <text x="360" y="477.5" font-size="12" fill="#405b4c" text-anchor="middle">Joining, device database, reporting</text>
+  <rect x="368" y="566" width="186" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="461" y="588.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Converters</text>
+  <text x="461" y="605.5" font-size="12" fill="#405b4c" text-anchor="middle">A definition per model</text>
+  <rect x="166" y="566" width="186" height="52" rx="9" fill="#fbf1dc" stroke="#d9b56a"/>
+  <text x="259" y="588.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Our extensions</text>
+  <text x="259" y="605.5" font-size="12" fill="#405b4c" text-anchor="middle">Fresh observations</text>
+  <rect x="610" y="284" width="270" height="90" rx="13" fill="#e1ebe0" stroke="#8fb098" stroke-width="1.6"/>
+  <text x="626" y="304" font-size="13" fill="#31594a" font-weight="650">otbr · Docker container</text>
+  <rect x="626" y="310" width="238" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="745" y="332.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">OpenThread Border Router</text>
+  <text x="745" y="349.5" font-size="12" fill="#405b4c" text-anchor="middle">Runs Thread, routes IPv6</text>
+  <rect x="610" y="412" width="430" height="90" rx="13" fill="#e1ebe0" stroke="#8fb098" stroke-width="1.6"/>
+  <text x="626" y="432" font-size="13" fill="#31594a" font-weight="650">matter-server · user service</text>
+  <rect x="626" y="438" width="398" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="825" y="460.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Matter Server</text>
+  <text x="825" y="477.5" font-size="12" fill="#405b4c" text-anchor="middle">Pairing, device database, subscriptions, updates</text>
+  <rect x="610" y="540" width="430" height="90" rx="13" fill="#e1ebe0" stroke="#8fb098" stroke-width="1.6"/>
+  <text x="626" y="560" font-size="13" fill="#31594a" font-weight="650">matter-bridge · user service</text>
+  <rect x="626" y="566" width="398" height="52" rx="9" fill="#fbf1dc" stroke="#d9b56a"/>
+  <text x="825" y="588.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Our bridge</text>
+  <text x="825" y="605.5" font-size="12" fill="#405b4c" text-anchor="middle">One mapping per cluster, not per model</text>
+  <rect x="150" y="676" width="890" height="48" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="360" y="705" font-size="15" fill="#182c23" font-weight="650" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">lzig/…</text>
+  <text x="595" y="705" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Mosquitto</text>
+  <text x="825" y="705" font-size="15" fill="#182c23" font-weight="650" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">matter/…</text>
+  <rect x="150" y="762" width="215" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="257.5" y="784.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Home API</text>
+  <text x="257.5" y="801.5" font-size="12" fill="#405b4c" text-anchor="middle">Rooms, batteries, health</text>
+  <path d="M257 724V756" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <rect x="375" y="762" width="215" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="482.5" y="784.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Influx writer</text>
+  <text x="482.5" y="801.5" font-size="12" fill="#405b4c" text-anchor="middle">History</text>
+  <path d="M482 724V756" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <rect x="600" y="762" width="215" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="707.5" y="784.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Heat Cut</text>
+  <text x="707.5" y="801.5" font-size="12" fill="#405b4c" text-anchor="middle">Window contacts</text>
+  <path d="M707 724V756" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <rect x="825" y="762" width="215" height="52" rx="9" fill="#ffffff" stroke="#b6cbb9"/>
+  <text x="932.5" y="784.5" font-size="14" fill="#182c23" font-weight="650" text-anchor="middle">Hue, PC control</text>
+  <text x="932.5" y="801.5" font-size="12" fill="#405b4c" text-anchor="middle">Buttons</text>
+  <path d="M932 724V756" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M420 156V186" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M440 192V162" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <path d="M420 244V304" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M440 310V250" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <path d="M420 362V432" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M440 438V368" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <path d="M420 490V560" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M440 566V496" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <path d="M420 626V670" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M440 676V632" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <text x="452" y="272" font-size="12" fill="#405b4c">USB</text>
+  <path d="M836 156V186" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M856 192V162" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <path d="M836 244V304" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M856 310V250" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <path d="M836 362V432" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M856 438V368" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <path d="M836 490V560" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M856 566V496" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <path d="M836 630V670" fill="none" stroke="#5b6f64" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M856 676V636" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <text x="868" y="398" font-size="12" fill="#405b4c">IPv6</text>
+  <text x="868" y="526" font-size="12" fill="#405b4c">WebSocket</text>
+  <text x="868" y="272" font-size="12" fill="#405b4c">USB</text>
+  <path d="M970 244V432" fill="none" stroke="#a15c2f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#c)"/>
+  <text x="980" y="340" font-size="12" fill="#405b4c">Pairing</text>
+  </g>
+</svg>

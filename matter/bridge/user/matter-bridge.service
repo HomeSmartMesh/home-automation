@@ -1,0 +1,17 @@
+[Unit]
+Description=Matter to MQTT bridge, publishes the Matter devices on matter/
+Wants=matter-server.service
+After=matter-server.service
+
+[Service]
+Type=simple
+UMask=0077
+WorkingDirectory=%h/raspi/matter/bridge
+StateDirectory=matter-bridge
+ExecStart=/usr/bin/env node src/main.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

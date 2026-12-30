@@ -1,0 +1,26 @@
+{
+  "name": "matter-mqtt-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Publishes the devices of the Matter Server on MQTT, in the style of Zigbee2MQTT",
+  "type": "module",
+  "main": "src/main.mjs",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@matter-server/ws-client": "1.6.2",
+    "matter-server": "1.6.2",
+    "mqtt": "5.18.1",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@matter/main": "0.18.2",
+    "aedes": "^2.2.1"
+  },
+  "license": "MIT"
+}
