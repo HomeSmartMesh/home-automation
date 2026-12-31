@@ -39,6 +39,7 @@ export async function simulatedDevice({id, port, passcode = 20202021, discrimina
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     return {
         node, plug,
+        label: () => node.state.basicInformation.nodeLabel,
         pairingCode: node.state.commissioning.pairingCodes.manualPairingCode,
         temperature: (value) => temperature.set({temperatureMeasurement: {measuredValue: value}}),
         humidity: (value) => humidity.set({relativeHumidityMeasurement: {measuredValue: value}}),
