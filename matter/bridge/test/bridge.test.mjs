@@ -21,11 +21,17 @@ function fakeClient(...nodes) {
         addNodeEventListener(listener) { this.event = listener; },
         async startListening() {},
         async deviceCommand(...args) { this.calls.push(["command", ...args]); },
-        async writeAttribute(...args) { this.calls.push(["write", ...args]); },
+        async writeAttribute(id, path, value) {
+            this.calls.push(["write", id, path, value]);
+            await null;
+            if (this.fail) throw this.fail;
+            if (!this.status) this.update(String(id), path, value);
+            return [{Path: {}, Status: this.status ?? 0}];
+        },
         async removeNode(id) { delete this.nodes[String(id)]; this.changed({reason: "node_removed", nodeId: id}); },
         async commissionWithCode(code, networkOnly) {
             this.calls.push(["commission", code, networkOnly]);
-            this.nodes["9"] = node(9, {"0/40/15": "S9"});
+            this.nodes["9"] = node(9, {"0/40/15": "S9", ...this.paired});
             this.changed({reason: "node_added", nodeId: 9});
             return this.nodes["9"];
         },
@@ -219,6 +225,164 @@ test("a rename clears the old topics", async () => {
     assert.equal(last("matter/bedroom window").data, null);
     assert.equal(last("matter/office window").data.contact, true);
     assert.deepEqual(last("matter/office window/availability").data, {state: "online"});
+});
+
+const LABEL = "0/40/5";
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+const labelOf = (id) => client.nodes[id].attributes[LABEL];
+const writes = () => client.calls.filter(([kind, , path]) => kind === "write" && path === LABEL).map((call) => [call[1], call[3]]);
+const devices = () => Object.fromEntries(last("matter/bridge/devices").data.map((item) => [item.node_id, item]));
+const ask = async (command, data) => {
+    await bridge.message(`matter/bridge/request/${command}`, JSON.stringify(data), false);
+    return last(`matter/bridge/response/${command}`).data;
+};
+const named = async (...labels) => {
+    registry = new Registry();
+    await run(...labels.map((label, i) => node(i + 1, {"0/40/15": `SERIAL${i + 1}`, [LABEL]: label})));
+    await settle();
+};
+
+test("a label set on the server's page is the name and moves the topics", async () => {
+    await named("bedroom window");
+    assert.equal(last("matter/bedroom window").data.contact, true);
+    assert.deepEqual(writes(), []);
+    sent = [];
+    client.update("1", LABEL, "office window");
+    assert.equal(last("matter/bedroom window").data, null);
+    assert.equal(last("matter/office window").data.contact, true);
+    assert.deepEqual(last("matter/office window/availability").data, {state: "online"});
+    assert.deepEqual(last("matter/bridge/event").data,
+        {type: "device_renamed", data: {from: "bedroom window", to: "office window", id: "matter-117c-SERIAL1"}});
+    assert.equal(devices()[1].name_on_device, true);
+    assert.deepEqual(observations(), []);
+});
+
+test("a rename over MQTT writes the label", async () => {
+    await named("bedroom window");
+    assert.equal((await ask("device/rename", {id: "bedroom window", to: "office window"})).status, "ok");
+    assert.equal(labelOf(1), "office window");
+    assert.equal(devices()[1].friendly_name, "office window");
+    assert.equal(sent.filter((item) => item.data?.type === "device_renamed").length, 1);
+});
+
+test("a rename that the device does not take changes nothing", async () => {
+    await named("bedroom window");
+    client.fail = new Error("no answer");
+    assert.match((await ask("device/rename", {id: "bedroom window", to: "office window"})).error, /no answer/);
+    client.fail = undefined;
+    client.status = 135;
+    assert.match((await ask("device/rename", {id: "bedroom window", to: "office window"})).error, /status 135/);
+    assert.equal(devices()[1].friendly_name, "bedroom window");
+    assert.equal(last("matter/office window"), undefined);
+    assert.match((await ask("device/rename", {id: "bedroom window", to: "x".repeat(33)})).error, /longer than 32/);
+    assert.match((await ask("device/rename", {id: "bedroom window", to: "Window"})).error, /product name/);
+});
+
+test("a new device without a name, or with only its product name, gets one on the device", async () => {
+    await named("", "Window");
+    assert.deepEqual(writes(), [[1, "Window IAL1"], [2, "Window IAL2"]]);
+    assert.equal(devices()[1].friendly_name, "Window IAL1");
+    assert.equal(devices()[2].name_on_device, true);
+});
+
+test("two devices with the same label end with different names, also on the device", async () => {
+    await named("desk light", "desk light");
+    assert.deepEqual([labelOf(1), labelOf(2)], ["desk light", "desk light 2"]);
+    client.update("1", LABEL, "desk light 2");
+    await settle();
+    assert.equal(labelOf(1), "desk light 2 2");
+    const long = "a name of exactly 32 bytes, yes!";
+    client.update("1", LABEL, long);
+    client.update("2", LABEL, long);
+    await settle();
+    assert.equal(labelOf(2), "a name of exactly 32 bytes, ye 2");
+});
+
+test("characters that a topic cannot hold are replaced, also on the device", async () => {
+    await named("up/down +#1", "bridge");
+    assert.deepEqual([labelOf(1), labelOf(2)], ["up down 1", "bridge 2"]);
+    assert.equal(last("matter/up down 1").data.contact, true);
+});
+
+test("a cleared label is filled with the last name", async () => {
+    await named("desk light");
+    client.update("1", LABEL, "");
+    await settle();
+    assert.equal(labelOf(1), "desk light");
+    assert.equal(devices()[1].friendly_name, "desk light");
+});
+
+test("a device that was removed and reset gets its name back, a replacement can take it", async () => {
+    await named("hallway");
+    await client.removeNode(1);
+    const add = async (id, serial, label) => {
+        client.nodes[id] = node(id, {"0/40/15": serial, [LABEL]: label});
+        client.changed({reason: "node_added", nodeId: id});
+        await settle();
+    };
+    await add(2, "SERIAL1", "");
+    assert.equal(labelOf(2), "hallway");
+    await client.removeNode(2);
+    await add(3, "OTHER", "hallway");
+    assert.equal(labelOf(3), "hallway");
+    await add(4, "SERIAL1", "");
+    assert.equal(labelOf(4), "Window IAL1");
+});
+
+test("a sleeping device is named when it reports again, without a flood of writes", async () => {
+    registry = new Registry();
+    await run(node(1, {[LABEL]: ""}, false));
+    await settle();
+    assert.match((await ask("device/rename", {id: "matter-117c-S1", to: "hallway"})).error, /offline/);
+    assert.deepEqual(writes(), []);
+    client.fail = new Error("asleep");
+    client.nodes["1"].available = true;
+    client.changed({reason: "node_updated", nodeId: 1});
+    await settle();
+    client.update("1", "1/69/0", false);
+    await settle();
+    assert.equal(writes().length, 1);
+    assert.equal(devices()[1].name_on_device, false);
+    client.fail = undefined;
+    clock += 61_000;
+    client.update("1", "1/69/0", true);
+    await settle();
+    assert.equal(writes().length, 2);
+    assert.equal(devices()[1].name_on_device, true);
+});
+
+test("a device that cannot store a label is named by the bridge", async () => {
+    registry = new Registry();
+    client = fakeClient();
+    await run(node(1, {[LABEL]: "factory text"}));
+    client.status = 136;
+    assert.equal((await ask("device/rename", {id: "factory text", to: "hallway"})).status, "ok");
+    client.update("1", "1/69/0", false);
+    await run(node(1, {[LABEL]: "factory text"}));
+    assert.equal(devices()[1].friendly_name, "hallway");
+    assert.equal(devices()[1].name_on_device, false);
+});
+
+test("a label changed or a device removed while the bridge was stopped", async () => {
+    await named("desk light", "desk button");
+    sent = [];
+    await run(node(1, {"0/40/15": "SERIAL1", [LABEL]: "shelf light"}));
+    assert.equal(last("matter/desk light").data, null);
+    assert.equal(last("matter/desk button").data, null);
+    assert.equal(last("matter/shelf light").data.contact, true);
+    assert.deepEqual(Object.keys(devices()), ["1"]);
+});
+
+test("a name given at pairing is the only one written, and a failure is told", async () => {
+    client.paired = {[LABEL]: ""};
+    assert.equal((await ask("device/commission", {code: "1", name: "office air"})).data.friendly_name, "office air");
+    assert.deepEqual(writes(), [[9, "office air"]]);
+    assert.match((await ask("device/commission", {code: "2", name: "office air"})).error, /taken/);
+    await client.removeNode(9);
+    client.paired = {[LABEL]: "", "0/40/15": "S10"};
+    client.fail = new Error("asleep");
+    const {status, data} = await ask("device/commission", {code: "3", name: "kitchen air"});
+    assert.deepEqual([status, data.friendly_name, data.name_error], ["ok", "Window -S10", "asleep"]);
 });
 
 test("names survive a restart and a damaged file is not overwritten", () => {

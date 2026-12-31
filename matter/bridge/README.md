@@ -24,8 +24,8 @@ They are separate so that a restart of the bridge does not cut the connections t
 | `matter/<name>/set` | no | `state`, `occupied_heating_setpoint`, `system_mode` |
 | `matter/telemetry/observation` | no | Only what the device just sent: `id`, `name`, `model`, `observedAtMs`, `fields`, `source` |
 | `matter/bridge/state` | yes | `offline` also when the Matter Server is gone |
-| `matter/bridge/devices` | yes | Id, name, model, firmware, availability, fields and battery cells of each device, and `unmapped_clusters` |
-| `matter/bridge/event` | no | `device_joined`, `device_leave`, `set_failed` |
+| `matter/bridge/devices` | yes | Id, name, whether the name is stored on the device, model, firmware, availability, fields and battery cells of each device, and `unmapped_clusters` |
+| `matter/bridge/event` | no | `device_joined`, `device_leave`, `device_renamed`, `set_failed` |
 | `matter/bridge/request/<command>` | no | Answered on `matter/bridge/response/<command>` with the same `transaction` |
 
 | Request | Payload |
@@ -57,7 +57,28 @@ The bridge knows Matter clusters, not products. It has no list of vendors or mod
 
 ## Names
 
-Names are kept in `devices.json` in the state folder and need a backup, as does the storage of the Matter Server, which holds the keys of all devices. A device keeps its name and id when it is removed and paired again. If it was reset without being removed first, it gets a new name, because serial numbers are not always unique: development boards often share one. Remove the old entry and rename the new one.
+A device has one name. It is the Matter label (NodeLabel), which is stored on the device itself. The Matter Server's page shows and edits it, and the bridge uses it for the MQTT topics.
+
+- **Rename on the server's page:** the topics move to the new name.
+- **Rename over MQTT:** the bridge writes the label. If the device does not take it, nothing changes and the answer is an error.
+- A rename changes the topic, as in Zigbee2MQTT. Services that use the old topic need the new one. `device_renamed` on `matter/bridge/event` tells both names.
+
+When a label cannot be used as it is, the bridge corrects it on the device, so that both sides stay the same:
+
+| Case | Result |
+| --- | --- |
+| No label, or only the product name | A new device is called by its product and the end of its id, such as `Thread light 05de`. A known one gets its last name back |
+| The label of another device | A number is added: `desk light 2` |
+| `/`, `+`, `#`, or the reserved `bridge` and `telemetry` | A space instead of the character, or a number: `bridge 2` |
+| Label lost in a factory reset | The last name is written again, if the device was removed before it is paired again and has a serial number or unique id |
+| Longer than 32 bytes | Refused, this is the limit of Matter |
+| Device offline | A rename over MQTT is refused |
+| Sleeping device that does not answer within 60 s | The rename is answered with an error. If the device takes the label later, the name follows. Corrections by the bridge are tried again when the device reports something |
+| Device that cannot store a label | The name is kept by the bridge only, and the server's page does not show it |
+
+`name_on_device` in `matter/bridge/devices` is `false` as long as the two differ.
+
+The bridge keeps a copy of the names in `devices.json` in the state folder. It needs a backup, as does the storage of the Matter Server, which holds the keys of all devices. If a device was reset without being removed first, it gets a new name, because serial numbers are not always unique: development boards often share one. Remove the old entry and rename the new one. The name of a removed device is free for its replacement.
 
 ## Tests
 

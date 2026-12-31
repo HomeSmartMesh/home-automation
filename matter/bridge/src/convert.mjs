@@ -89,7 +89,7 @@ export function readFields(attributes) {
 
 // Clusters every device has for its own operation: descriptor, groups, access, network, diagnostics and the like.
 const UTILITY = new Set([3, 4, 5, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 60, 62, 63,
-    64, 65, 70, 98]);
+    64, 65, 70, 98, 101]);
 
 /** Clusters of a node that this bridge does not translate, so that an unknown device shows what is missing. */
 export function unmappedClusters(attributes) {

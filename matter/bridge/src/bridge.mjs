@@ -1,10 +1,15 @@
 // Publishes the nodes of the Matter Server on MQTT and sends commands back.
 import {batteryCells, booleanEvent, buttonAction, convert, fieldMap, readFields, toCommands, unmappedClusters} from "./convert.mjs";
-import {checkName} from "./registry.mjs";
+import {checkName, clean} from "./registry.mjs";
 
 const STALE_ACTION_MS = 10_000;
 const SAVE_MS = 60_000;
 const COMMISSION_TIMEOUT_MS = 5 * 60_000;
+const WRITE_TIMEOUT_MS = 60_000;
+const LABEL = "0/40/5";
+const CONSTRAINT_ERROR = 135;
+// The device has no label or does not let us write it: unsupported access, attribute or write.
+const NO_LABEL = new Set([126, 134, 136]);
 
 export class Bridge {
     /**
@@ -30,6 +35,12 @@ export class Bridge {
         this.client.addEventListener("nodes_changed", (detail) => this.guard(() => this.changed(detail)));
         this.client.addNodeEventListener((event) => this.guard(() => this.event(event)));
         await this.client.startListening();
+        // Removed while the bridge was stopped.
+        for (const entry of this.registry.entries) {
+            if (entry.node === null || entry.node in this.client.nodes) continue;
+            this.clear(entry.name);
+            this.registry.release(entry);
+        }
         for (const node of Object.values(this.client.nodes)) this.sync(node);
         this.publish("bridge/state", {state: "online"}, true);
         this.publishRegistry();
@@ -68,6 +79,7 @@ export class Bridge {
         const device = this.devices.get(id);
         if (!device) return;
         device.attributes = node.attributes;
+        this.follow(device);
         const name = fieldMap(node.attributes).get(attributeKey);
         if (!name) return;
         const value = convert(node.attributes, attributeKey);
@@ -85,19 +97,74 @@ export class Bridge {
         let device = this.devices.get(id);
         const fresh = !device, entry = device?.entry ?? this.registry.resolve(node.node_id, node.attributes, (item) => item in this.client.nodes);
         if (fresh) {
+            const first = entry.lastSeen === undefined;
             // Cached by the server, so this is no observation. last_seen keeps the time of the last real report.
             entry.lastSeen ??= Date.parse(`${node.date_commissioned.slice(0, 23)}Z`) || this.now();
             // Compared with the last run, so a window opened while the bridge was down counts as a report.
             const before = entry.fields ?? fields;
-            device = {entry, nodeId: node.node_id, attributes: node.attributes, fields: before, observed: {...before}, lastEvent: -1n};
+            device = {entry, nodeId: node.node_id, attributes: node.attributes, fields: before, observed: {...before}, lastEvent: -1n, first};
             this.devices.set(id, device);
         }
         device.attributes = node.attributes;
+        device.reachable = node.available;
+        this.follow(device);
+        device.first = false;
         const news = Object.fromEntries(Object.entries(fields).filter(([name, value]) => device.fields[name] !== value));
         device.fields = entry.fields = fields;
         if (Object.keys(news).length) this.report(device, news);
         else if (fresh) this.state(device);
         this.availability(device, node.available);
+    }
+
+    /** The label on the device is its name. Where it cannot be used as it is, the device gets the name we use instead. */
+    follow(device) {
+        const {entry, attributes} = device, label = attributes[LABEL];
+        if (entry.local || typeof label !== "string") return;
+        // Some firmware starts with the product name as label. That is no name somebody gave.
+        const given = clean(label) && label.trim() !== attributes["0/40/3"]?.trim();
+        const name = given ? this.registry.freeName(label, entry) : entry.name;
+        if (name !== entry.name) this.rename(device, name);
+        if (label !== name) this.store(device, name);
+    }
+
+    /** Write a name that we chose. A device that does not answer is tried again when it reports something. */
+    async store(device, name) {
+        if (this.pairing || !device.reachable || device.storing || device.refused === name || this.now() < device.retryAt) return;
+        device.storing = true;
+        try {
+            await this.label(device, name);
+        } catch (error) {
+            if (error.status === CONSTRAINT_ERROR) device.refused = name;
+            device.retryAt = this.now() + 60_000;
+            this.log.warn(`Bridge: the name ${name} is not stored on the device: ${error.message}`);
+        } finally {
+            device.storing = false;
+        }
+        // The label can have changed while we were writing.
+        if (this.devices.get(device.entry.node) === device) this.guard(() => this.follow(device));
+        this.publishRegistry();
+    }
+
+    /** Write the label. A device without one is named here only. */
+    async label(device, name) {
+        const {entry} = device;
+        if (!entry.local && typeof device.attributes[LABEL] === "string") {
+            try {
+                await this.write(device, LABEL, name);
+                device.attributes[LABEL] = name;
+                return;
+            } catch (error) {
+                if (!NO_LABEL.has(error.status)) throw error;
+                entry.local = true;
+                this.registry.save();
+            }
+        }
+    }
+
+    async write(device, path, value) {
+        const results = await this.client.writeAttribute(device.nodeId, path, value, {timeout: WRITE_TIMEOUT_MS});
+        const status = results?.find((item) => item.Status)?.Status;
+        if (status) throw Object.assign(new Error(`The device refused it with status ${status}`), {status});
     }
 
     removed(id) {
@@ -187,7 +254,7 @@ export class Bridge {
 
     publishRegistry() {
         this.publish("bridge/devices", [...this.devices.values()].map(({entry, nodeId, attributes, available, fields}) => ({
-            id: entry.id, friendly_name: entry.name, node_id: String(nodeId), available,
+            id: entry.id, friendly_name: entry.name, name_on_device: attributes[LABEL] === entry.name, node_id: String(nodeId), available,
             vendor: attributes["0/40/1"] ?? null, model: attributes["0/40/3"] ?? null,
             serial_number: entry.serial, software_version: attributes["0/40/10"] ?? null,
             fields: Object.keys(fields), battery: batteryCells(attributes), unmapped_clusters: unmappedClusters(attributes),
@@ -210,7 +277,7 @@ export class Bridge {
                 if (item.kind === "command") {
                     await this.client.deviceCommand(device.nodeId, item.endpoint, item.cluster, item.command);
                 } else {
-                    await this.client.writeAttribute(device.nodeId, item.path, item.value);
+                    await this.write(device, item.path, item.value);
                 }
             }
         } catch (error) {
@@ -248,19 +315,28 @@ export class Bridge {
                 return {healthy: true};
             case "device/commission": {
                 if (typeof request.code !== "string" || !request.code.trim()) throw new Error("The pairing code is missing");
-                if (request.name !== undefined) checkName(request.name);
-                const node = await this.client.commissionWithCode(request.code.trim(),
-                    request.network_only ?? !this.client.serverInfo.bluetooth_enabled, {timeout: COMMISSION_TIMEOUT_MS});
-                if (!this.devices.has(String(node.node_id))) this.sync(node);
-                const {entry} = this.devices.get(String(node.node_id));
-                if (request.name !== undefined && request.name !== entry.name) this.rename(entry, request.name);
+                if (request.name !== undefined) this.checkFree(request.name);
+                let paired, nameError;
+                // No name of ours is written while a requested one is on its way.
+                if (request.name !== undefined) this.pairing = true;
+                try {
+                    const node = await this.client.commissionWithCode(request.code.trim(),
+                        request.network_only ?? !this.client.serverInfo.bluetooth_enabled, {timeout: COMMISSION_TIMEOUT_MS});
+                    if (!this.devices.has(String(node.node_id))) this.sync(node);
+                    paired = this.devices.get(String(node.node_id));
+                    // The device is paired even if it does not take the name.
+                    if (request.name !== undefined) await this.name(paired, request.name).catch((error) => { nameError = error.message; });
+                } finally {
+                    this.pairing = false;
+                }
+                for (const item of this.devices.values()) this.follow(item);
                 this.publishRegistry();
-                return {id: entry.id, friendly_name: entry.name};
+                return {id: paired.entry.id, friendly_name: paired.entry.name, ...(nameError && {name_error: nameError})};
             }
             case "device/rename": {
-                const {entry} = device(), from = entry.name;
-                this.rename(entry, request.to);
-                return {from, to: entry.name};
+                const found = device(), from = found.entry.name;
+                await this.name(found, request.to);
+                return {from, to: found.entry.name};
             }
             case "device/remove": {
                 const {entry, nodeId} = device();
@@ -277,12 +353,32 @@ export class Bridge {
         }
     }
 
-    rename(entry, name) {
-        const old = entry.name;
+    checkFree(name, entry) {
+        checkName(name);
+        if (this.registry.taken(name, entry)) throw new Error("This name is taken");
+    }
+
+    /** A name somebody asked for. Nothing changes here unless the device took it. */
+    async name(device, name) {
+        this.checkFree(name, device.entry);
+        // On the device it could not be told apart from a label that the firmware brought along.
+        if (!device.entry.local && name === device.attributes["0/40/3"]?.trim()) throw new Error("The product name alone cannot be used");
+        if (!device.entry.local && !device.reachable) throw new Error("The device is offline, its name can only be changed when it is back");
+        // A sleeping device can take the label after our timeout. The server then reports it, and the name follows.
+        await this.label(device, name);
+        if (device.entry.name !== name) this.rename(device, name);
+    }
+
+    /** Move the device to the topics of its new name. */
+    rename(device, name) {
+        const {entry, available} = device, from = entry.name;
         this.registry.rename(entry, name);
-        this.clear(old);
-        const device = this.devices.get(entry.node);
-        const available = device.available;
+        // A new device that brought its name along was never published under another one.
+        if (device.first) return;
+        this.clear(from);
+        this.publish("bridge/event", {type: "device_renamed", data: {from, to: name, id: entry.id}});
+        // At the start of the bridge nothing is published yet.
+        if (available === undefined) return;
         device.available = undefined;
         this.state(device);
         this.availability(device, available);

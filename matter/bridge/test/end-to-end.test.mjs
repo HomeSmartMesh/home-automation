@@ -9,6 +9,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
 import {fileURLToPath} from "node:url";
+import WebSocket from "ws";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const ipv6 = await new Promise((resolve) => {
@@ -111,6 +112,22 @@ test("a device is paired, read, commanded and found again", {skip: !ipv6 && "no 
     await client.publishAsync("matter/test sensor/set", JSON.stringify({state: "ON"}));
     await until("switched on", observed("state", "ON"));
     assert.equal(device.plug.state.onOff.onOff, true);
+
+    // One name: it is stored on the device, whoever changes it.
+    assert.equal(device.label(), "test sensor");
+    assert.equal((await ask("device/rename", {id: "test sensor", to: "renamed here"})).status, "ok");
+    assert.equal(device.label(), "renamed here");
+    const page = new WebSocket(`ws://127.0.0.1:${serverPort}/ws`);
+    await new Promise((resolve) => page.once("open", resolve));
+    const node = (await until("registry", (item) => item.topic === "matter/bridge/devices" && item.data.length)).data[0].node_id;
+    const type = (value) => page.send(JSON.stringify({message_id: value, command: "write_attribute",
+        args: {node_id: Number(node), attribute_path: "0/40/5", value}}));
+    type("typed/there");
+    await until("renamed on the server", (item) => item.topic === "matter/typed there" && item.data);
+    await until("label corrected", () => device.label() === "typed there");
+    type("test sensor");
+    await until("renamed back", (item) => item.topic === "matter/test sensor" && item.data);
+    page.close();
 
     // A change while the bridge is stopped.
     bridge.kill("SIGTERM");

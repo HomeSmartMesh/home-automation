@@ -60,6 +60,6 @@ Matter took many cluster definitions from Zigbee, so a temperature has the same 
 | Zigbee | The data folder of Zigbee2MQTT: devices, names and network key |
 | Thread | The Docker volume `otbr-data`: the network and its key |
 | Matter | The state folder of `matter-server`: the keys of all devices. Without it every device must be paired again |
-| Bridge | `devices.json` in its state folder: names and ids |
+| Bridge | `devices.json` in its state folder: ids and a copy of the names. The [name itself](../bridge/README.md#names) is stored on the device |
 
 The installation steps are in the [plan](https://github.com/VectorMind/electro-context/blob/main/plans/2026-12/29/matter-thread-integration/plan.md#steps). Details of the Zigbee side are in [Zigbee data flow](../../zigbee-data-flow.md).
