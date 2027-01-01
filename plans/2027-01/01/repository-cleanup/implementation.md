@@ -14,7 +14,7 @@ Status: Open
 
 ## Old branches
 
-To delete after the merge. `heat_svg` has one commit that was never merged, an experiment that scrolls an SVG. The others are merged experiments, or package updates for removed folders.
+Deleted on GitHub on 2027-01-01, which closed the pull requests 44 to 53. The commits are listed here. `heat_svg` has one commit that was never merged, an experiment that scrolls an SVG. The others are merged experiments, or package updates for removed folders.
 
 | Branch | Last commit | Date |
 | --- | --- | --- |
