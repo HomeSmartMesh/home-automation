@@ -13,6 +13,7 @@ Each service is described in the README beside its code. This folder holds what 
 | PC, Sonos and retro light sockets | [pc_control](../js/pc_control/readme.md) |
 | Sensor history, writing and export | [influx](../py/influx/readme.md), [telemetry policy](../py/influx/telemetry.md), [export](../py/influx/export/README.md) |
 | Zigbee2MQTT tools, backup, firmware | [zigbee2mqtt](../zigbee2mqtt/README.md), [troubleshooting](../zigbee2mqtt/troubleshooting.md) |
+| Grafana dashboards | [grafana](../grafana/README.md) |
 | Logs | [loki](../loki/README.md), [promtail](../promtail/README.md) |
 | Cameras | [blink](../py/blink/README.md) |
 | Security advisories, what we checked and accepted | [accepted risks](accepted-risks.md) |

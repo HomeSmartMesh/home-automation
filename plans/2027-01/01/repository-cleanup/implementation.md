@@ -12,6 +12,8 @@ Status: Open
 
 2027-01-01, afternoon: The settings, logs and unit file of the Home Webapp are in Google Drive, `Projects/home-automation/silent/home-web-silent-2027-01-01.zip`. The copy was read back and compared. After that, `~/websites/astro-home-control` and the unit file were deleted on silent.
 
+2027-01-01, evening: The dashboards on silent were read and described in [grafana/README.md](../../../../grafana/README.md). The 22 old files in `grafana` were removed: `grafana.ini`, `.gitignore` and everything in `provisioning`. silent loaded none of them. They are in [git history](https://github.com/HomeSmartMesh/home-automation/tree/c9a847a/grafana).
+
 ## Old branches
 
 Deleted on GitHub on 2027-01-01, which closed the pull requests 44 to 53. The commits are listed here. `heat_svg` has one commit that was never merged, an experiment that scrolls an SVG. The others are merged experiments, or package updates for removed folders.
