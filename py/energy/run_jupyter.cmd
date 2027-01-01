@@ -1,1 +1,0 @@
-venv\Scripts\jupyter lab
