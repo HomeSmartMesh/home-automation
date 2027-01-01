@@ -15,6 +15,7 @@ Each service is described in the README beside its code. This folder holds what 
 | Zigbee2MQTT tools, backup, firmware | [zigbee2mqtt](../zigbee2mqtt/README.md), [troubleshooting](../zigbee2mqtt/troubleshooting.md) |
 | Logs | [loki](../loki/README.md), [promtail](../promtail/README.md) |
 | Cameras | [blink](../py/blink/README.md) |
+| Security advisories, what we checked and accepted | [accepted risks](accepted-risks.md) |
 | What we had before, and how to build it again | [history](history/README.md) |
 | Open work | [plans](../plans/open.md) |
 

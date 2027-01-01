@@ -10,6 +10,8 @@ Plans and their progress are committed directly to `main`, without a branch or p
 
 ## Dependency updates
 
+Assess an advisory against the real use before updating anything. Attacks and overload from the home network are out of scope. Rule of the owner, 2027-01-01. Results, including what is accepted, are in [accepted-risks.md](doc/accepted-risks.md).
+
 A merged update of `package-lock.json` or `requirements.txt` changes nothing on silent until it is installed there. Whoever merges one without access to silent writes the install steps, checks and rollback as a plan and lists it in [plans/open.md](plans/open.md).
 
 Commit changes that only touch `plans/` directly to `main`. They need no branch and no pull request.
