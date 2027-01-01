@@ -37,29 +37,6 @@ scrape_configs:
   #       job: zigbee
   #       __path__: /opt/zigbee2mqtt/data/log/**/*.log
   
-  - job_name: home-web
-    journal:
-      max_age: 12h
-    relabel_configs:
-      # Keep only log lines whose systemd unit is home-web.service
-      # The Home Webapp is a user service, so its own unit is in the user unit label.
-      - source_labels: ['__journal__systemd_user_unit']
-        regex: home-web\.service
-        action: keep
-
-      # Rename Promtail’s internal label to a simpler "unit"
-      - source_labels: ['__journal__systemd_user_unit']
-        target_label: 'unit'
-
-      - source_labels: []
-        target_label: 'host'
-        replacement: 'silent'
-
-      # 4) Add an extra label 'app'
-      - source_labels: []
-        target_label: 'app'
-        replacement: 'home-web'
-
   - job_name: systemd_services
     journal:
       max_age: 24h

@@ -23,7 +23,7 @@ For systemd, install `server.py`, `state.py`, `lighting.py`, `hue_read.py`, `zig
 | `HOME_API_ORIGIN` | Exact LAN HTTPS origin, with no trailing slash. Required for browser requests carrying an Origin header. |
 | `HOME_API_WRITE_TOKEN` | Optional opaque bearer token for commands. Omit for LAN-open access. Keep it outside Git. |
 | `HOME_API_MQTT_USERNAME`, `HOME_API_MQTT_PASSWORD` | Optional broker credentials in the protected environment file. |
-| `nginx-home.conf.example` | Reverse proxy example for API port 8077 and Astro port 4000. Provision a trusted TLS certificate for the LAN IP separately. |
+| `nginx-home.conf.example` | Reverse proxy example for API port 8077. Provision a trusted TLS certificate for the LAN IP separately. |
 
 Point both clients to the ingress origin. The sample proxy binds to Silent’s LAN IP and accepts only its local subnet. The API stays on loopback and uses one shared LAN caller for command history and deduplication. No login is needed. The ingress needs no CORS settings.
 
@@ -69,7 +69,7 @@ Both ports listen on loopback only. The gateway runs on Silent too, so its reque
 | `home-3d`, the 3D view | Yes, without a key. It passes on the state, the events and light commands |
 | `user/update-lighting.sh`, to check a deployment | No |
 
-The last column is for a later step. The Home Webapp doesn't use the Home API today. It switches over MQTT.
+The last column is for a later step.
 
 ### Devices and roles
 

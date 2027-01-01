@@ -8,14 +8,13 @@ used:
     - home-api: shared heating, lighting and sensor state and commands over HTTP and SSE
     - home-api-gateway: the secure LAN entrance to home-api
     - home-mcp: lets agents see and control the home, over home-api
-    - home-web: heating and switches in the browser
     - monitor: checks of the home and its services, run by alerts
     - alerts: runs the monitor, keeps the warnings in the database of home-api, notifies each of them once, and lists them for agent-runner
     - influxdb: 
     - mosquitto: eclipse-mosquitto
 
 planned:
-    - https_ingress: same-origin routing to Astro and the shared API
+    - web pages of the home, served from this repository
 
 not_used:
     - nrf_mesh
@@ -24,6 +23,7 @@ not_used:
     - lifx
     - home_status
     - watchbots: replaced by the app's health views, parked in archive/watchbots
+    - home-web: retired 2027-01-01, see archive/home-web
 
 other:
     webapps:

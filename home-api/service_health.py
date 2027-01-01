@@ -23,7 +23,6 @@ SERVICES = {
     "pc_power.service": ("PC Power", True),
     "telemetry-policy.service": ("Telemetry policy", True),
     "home-api-gateway.service": ("Home API gateway", True),
-    "home-web.service": ("Home Webapp", True),
     "home-3d.service": ("Home 3D", True),
     "agent-runner.service": ("Agents", True),
 }

@@ -11,7 +11,6 @@ RASPI_USER_SERVICES=(
     influx_mqtt
     bathroom
     pc_power
-    home-web
     home-api-gateway
     home-api
 )

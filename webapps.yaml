@@ -1,7 +1,6 @@
 # Web pages on Silent. The start page at http://10.0.0.91/ links to them.
 used:
     - start-page: http://10.0.0.91/
-    - home-web: http://10.0.0.91:4000/      # Home Webapp, repository astro-home-control
     - home-3d: http://10.0.0.91:8093/
     - media-library: http://10.0.0.91:4322/
     - zigbee2mqtt: http://10.0.0.91:8030/
