@@ -1,5 +1,0 @@
-{
-    "host":"localhost",
-    "port":8086,
-    "db":"mqtt"
-}

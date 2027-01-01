@@ -10,8 +10,7 @@ Systemd service (`hue.service`) that turns Zigbee wall switch and button events,
 | `mqtt.py` | Creates the paho MQTT client, reconnects if the connection fails, subscribes to `mqtt.subscriptions` |
 | `cfg.py` | Loads `config.json` (or `config_<hostname>.json` if present), sets up logging, `ping()` helper |
 | `config.json` | Bridge IP, MQTT settings, room → lights/switches/sensors map (`lightmap`), log file |
-| `hue.service`, `setup.sh` | Systemd unit and install script |
-| `unused.py` | Old code kept for reference. Nothing imports it |
+| `hue.service` | Systemd unit |
 
 ## Startup
 1. Load the config and set up logging (file `/home/wass/share/hue-YYYY.MM.DD.log` and stdout).

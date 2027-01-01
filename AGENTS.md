@@ -2,7 +2,7 @@ This is a home automation deployment folder, it consists of a collection of syst
 
 Most home services are user services, so check them with `systemctl --user` and `journalctl --user`. Zigbee2MQTT, Hue, Mosquitto, InfluxDB, Telegraf, Grafana, Loki and Promtail are system services, without `--user`. A service that looks missing or inactive is often just in the other group.
 
-For how Zigbee data moves from devices through Zigbee2MQTT, our extensions and MQTT to its consumers, read [zigbee-data-flow.md](zigbee-data-flow.md).
+For how Zigbee data moves from devices through Zigbee2MQTT, our extensions and MQTT to its consumers, read [zigbee-data-flow.md](doc/zigbee-data-flow.md).
 
 ## Dependency updates
 
@@ -19,6 +19,10 @@ Rule of the owner, 2026-12-26. Any computer and any AI agent must be able to con
 - Only disposable, generated test files stay uncommitted, in `.cache/`.
 - Keys, sign-ins and other secrets are the exception. They stay out of git, and the documentation names where they are kept.
 
+## Old code
+
+Code that no longer runs leaves the repository. Write what it taught us into [doc/history](doc/history/README.md), with enough to build it again and a link to its last commit, and put pictures into Google Drive. Do not park dead code in a folder.
+
 ## Diagrams
 
-Draw diagrams as hand-written SVG files committed next to the document, and reference them as images with descriptive alt text. Do not use Mermaid. Lay out components deliberately: group them into bands or columns that follow the flow, keep connections from crossing, and leave room for labels. Use flat fills with no gradients, a light background of its own so the diagram stays readable on dark pages, and system fonts at 12 px or larger. Render the SVG to PNG and check it before committing. [zigbee-data-flow.svg](zigbee-data-flow.svg) is the reference style.
+Draw diagrams as hand-written SVG files committed next to the document, and reference them as images with descriptive alt text. Do not use Mermaid. Lay out components deliberately: group them into bands or columns that follow the flow, keep connections from crossing, and leave room for labels. Use flat fills with no gradients, a light background of its own so the diagram stays readable on dark pages, and system fonts at 12 px or larger. Render the SVG to PNG and check it before committing. [zigbee-data-flow.svg](doc/zigbee-data-flow.svg) is the reference style.

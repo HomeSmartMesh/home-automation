@@ -9,9 +9,9 @@ https://github.com/HomeSmartMesh/home-automation/discussions
 
 # Documentation
 
-https://homesmartmesh.github.io/frameworks/raspi/
+All pages are listed in [doc](doc/README.md). What the home ran in earlier years, and how to build it again, is in [doc/history](doc/history/README.md).
 
-For how Zigbee readings flow from devices through Zigbee2MQTT and our extensions to InfluxDB, the Home API and Home Console, see [Zigbee data flow](zigbee-data-flow.md). How Matter devices will join beside it is in [Zigbee and Matter to MQTT](matter/design/design.md).
+For how Zigbee readings flow from devices through Zigbee2MQTT and our extensions to InfluxDB, the Home API and Home Console, see [Zigbee data flow](doc/zigbee-data-flow.md). How Matter devices will join beside it is in [Zigbee and Matter to MQTT](matter/design/design.md).
 
 For how a warning reaches the phone, see [Warnings of the home](alerts/README.md).
 
@@ -32,10 +32,7 @@ MIT
 
 # Install
 
-```shell
-curl https://raw.githubusercontent.com/HomeSmartMesh/raspi/master/get_raspi.sh -o get_raspi.sh
-sudo sh get_raspi.sh
-```
+There is no single installer. Clone the repository to `~/raspi` and install each service as its README describes. The [backup plan](plans/2026-12/27/silent-backup/plan.md#moving-to-another-machine) lists the steps for a whole new server. The installer for a Raspberry Pi is [history](doc/history/raspberry-pi.md).
 
 # Shell helpers
 Source the helper commands in every shell session by adding the snippet below to `~/.bashrc` (adjust the path if you cloned the repo elsewhere), then start a new shell and run `check`:

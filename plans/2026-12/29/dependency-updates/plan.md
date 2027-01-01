@@ -81,8 +81,8 @@ Rollback: put the copy back as `node_modules` and restart the service.
 
 - [ ] Write the results into [implementation.md](implementation.md), remove the copies made above and the row in [open.md](../../../open.md), and on silent `~/influx-packages-before.txt` and `~/pc_control-node_modules-before`. The note in [AGENTS.md](../../../../AGENTS.md) is already removed
 
-The three unused services need nothing. Whoever starts one of them again runs `npm ci` in its folder first.
+The three unused services were removed on 2027-01-01.
 
 ## Not covered
 
-`archive/` still has old packages with open alerts. Nothing there runs.
+`archive/` had old packages with open alerts. It and the three unused services were removed on 2027-01-01, see the [cleanup](../../../2027-01/01/repository-cleanup/plan.md).

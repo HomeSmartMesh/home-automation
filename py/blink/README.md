@@ -39,5 +39,3 @@ If Blink refuses, wait before trying again, because repeated attempts can lock t
 ```
 
 It lists the systems of the account with their sync modules and cameras. It doesn't arm, disarm, or take pictures. Without a valid session it stops instead of signing in.
-
-`list_cameras.py` and `time_image.py` are older. They read `credentials.json` from the current folder and haven't been tested with the present blinkpy version. `time_image.py` takes a new picture.

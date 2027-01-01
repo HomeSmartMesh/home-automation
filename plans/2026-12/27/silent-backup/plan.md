@@ -51,7 +51,7 @@ Sizes and paths were read on silent on 2026-12-27. This page names where secrets
 | Sensor history | `/var/lib/influxdb` | See [Sensor history](#sensor-history) |
 | Thread network, retired | `/var/backups/silent-thread.*`, root only. **Secret** | The old Thread network cannot be revived |
 
-The copy of `configuration.yaml` and `database.db` in [`zigbee2mqtt/data`](../../../../zigbee2mqtt/data) is from an older setup. `/opt/zigbee2mqtt/data` and `~/data` are old too. Do not restore from any of them.
+The copy of `configuration.yaml` and `database.db` in `zigbee2mqtt/data` was from an older setup and was removed on 2027-01-01. `/opt/zigbee2mqtt/data` and `~/data` are old too. Do not restore from any of them.
 
 ### Can be recreated by hand, but saves an evening
 
@@ -119,7 +119,7 @@ The full export of 2026-12-27 has 125.9 million rows in 322 files, together **1.
 
 **Decided:** Parquet, one file per table and month, for the archive. The [exporter](../../../../py/influx/export/README.md) reads its tables and columns from a [YAML schema](../../../../py/influx/export/schema.yaml). A finished month is exported once. An `influx backup` is still proposed for the move itself.
 
-[`py/influx/backup.sh`](../../../../py/influx/backup.sh) is written for InfluxDB 1 and does not work with the installed 2.7.1. A full `influx backup` needs the operator token.
+The old `py/influx/backup.sh`, now in the [history](../../../../doc/history/influxdb-1.md), is written for InfluxDB 1 and does not work with the installed 2.7.1. A full `influx backup` needs the operator token.
 
 ### Storage and cost
 

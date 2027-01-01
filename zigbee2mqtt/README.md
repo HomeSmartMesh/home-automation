@@ -2,7 +2,7 @@
 
 This folder contains small helper scripts to back up/restore Zigbee2MQTT state
 and to assist with coordinator firmware maintenance. It also holds our Zigbee2MQTT
-extensions and external converter. [Zigbee data flow](../zigbee-data-flow.md) explains
+extensions and external converter. [Zigbee data flow](../doc/zigbee-data-flow.md) explains
 where each one taps into Zigbee2MQTT and who consumes its output.
 
 Primary entrypoint:
@@ -40,7 +40,7 @@ Keep extension and converter source and their tests in this folder. Run the test
 node --test zigbee2mqtt/*.test.cjs
 ```
 
-Silent's Zigbee2MQTT is patched so that MQTT clients cannot install, replace or remove extension or converter code ([Zigbee data flow](../zigbee-data-flow.md#what-we-customise-in-zigbee2mqtt)). Zigbee2MQTT loads only the files in its data folders, so deploy by copying the reviewed file from the `~/raspi` checkout and restarting the bridge:
+Silent's Zigbee2MQTT is patched so that MQTT clients cannot install, replace or remove extension or converter code ([Zigbee data flow](../doc/zigbee-data-flow.md#what-we-customise-in-zigbee2mqtt)). Zigbee2MQTT loads only the files in its data folders, so deploy by copying the reviewed file from the `~/raspi` checkout and restarting the bridge:
 
 ```bash
 cd ~/raspi && git pull --ff-only
