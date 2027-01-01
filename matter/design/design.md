@@ -13,7 +13,7 @@ The two sides share only the broker. They have separate radios, channels, proces
 | Radio | Sonoff dongle, `/dev/silent-zigbee` | Nordic nRF52840 dongle | Nothing |
 | Network | Dongle firmware, driven by Zigbee2MQTT | `otbr`, OpenThread Border Router | Nothing |
 | Device control | Zigbee2MQTT | `matter-server` | Nothing |
-| Translation | Zigbee2MQTT converters, one definition per model | `matter-bridge`, one mapping per standard cluster | The bridge. For Zigbee, [extensions and one converter](../../zigbee-data-flow.md#our-code-inside-zigbee2mqtt) |
+| Translation | Zigbee2MQTT converters, one definition per model | `matter-bridge`, one mapping per standard cluster | The bridge. For Zigbee, [extensions and one converter](../../doc/zigbee-data-flow.md#our-code-inside-zigbee2mqtt) |
 | Broker | Mosquitto, `lzig/…` | Mosquitto, `matter/…` | Nothing |
 
 The services are drawn as the common target. Today they read `lzig` only, and [each needs a change or a setting](https://github.com/VectorMind/electro-context/blob/main/plans/2026-12/29/matter-thread-integration/plan.md#what-changes-in-the-existing-services) before it uses a Matter device.
@@ -62,4 +62,4 @@ Matter took many cluster definitions from Zigbee, so a temperature has the same 
 | Matter | The state folder of `matter-server`: the keys of all devices. Without it every device must be paired again |
 | Bridge | `devices.json` in its state folder: ids and a copy of the names. The [name itself](../bridge/README.md#names) is stored on the device |
 
-The installation steps are in the [plan](https://github.com/VectorMind/electro-context/blob/main/plans/2026-12/29/matter-thread-integration/plan.md#steps). Details of the Zigbee side are in [Zigbee data flow](../../zigbee-data-flow.md).
+The installation steps are in the [plan](https://github.com/VectorMind/electro-context/blob/main/plans/2026-12/29/matter-thread-integration/plan.md#steps). Details of the Zigbee side are in [Zigbee data flow](../../doc/zigbee-data-flow.md).

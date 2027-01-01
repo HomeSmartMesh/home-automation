@@ -66,7 +66,7 @@ All Zigbee topics use the base topic `lzig`.
 
 ### Influx writer
 
-`py/influx/influx_client.py` passes every message to `py/influx/telemetry_storage.py` first. The storage rules come from [telemetry-policy.yaml](telemetry-policy.yaml).
+`py/influx/influx_client.py` passes every message to `py/influx/telemetry_storage.py` first. The storage rules come from [telemetry-policy.yaml](../telemetry-policy.yaml).
 
 - **Zigbee sockets and meters** are stored only from `lzig/telemetry/observation`. Their own `lzig/<name>` topics are consumed and ignored, so cached values never become new samples. Power is stored as the 30 s window maximum and energy as the last value per 60 s window. Empty windows are omitted. Current, voltage, link quality and internal temperature are not stored.
 - **Valves:** `lzig/<valve>` state is ignored. Thermostat observations become `heating_observation` (temperatures always as floats), and `/set` commands become `heating_command`.
@@ -92,11 +92,11 @@ All Zigbee topics use the base topic `lzig`.
 | `socket_history.py`, `room_history.py` | InfluxDB | History charts |
 | `window_drops.py` | InfluxDB window-side temperature and contacts | Window warnings, recomputed on request |
 
-Health field contracts come from `health_field_contracts` and `socket_reporting_profiles` in [telemetry-policy.yaml](telemetry-policy.yaml).
+Health field contracts come from `health_field_contracts` and `socket_reporting_profiles` in [telemetry-policy.yaml](../telemetry-policy.yaml).
 
 ### Reporting reconciler
 
-`zigbee2mqtt/apply_telemetry_policy.py` runs as `telemetry-policy.service`. It reads `lzig/bridge/devices` and applies the reporting intervals and device options from [telemetry-policy.yaml](telemetry-policy.yaml) through `lzig/bridge/request/device/reporting/configure` and `…/options`. It reads the result back. It runs when a device is interviewed and audits all saved settings hourly. It only adjusts reporting rules already saved for a device and never removes one.
+`zigbee2mqtt/apply_telemetry_policy.py` runs as `telemetry-policy.service`. It reads `lzig/bridge/devices` and applies the reporting intervals and device options from [telemetry-policy.yaml](../telemetry-policy.yaml) through `lzig/bridge/request/device/reporting/configure` and `…/options`. It reads the result back. It runs when a device is interviewed and audits all saved settings hourly. It only adjusts reporting rules already saved for a device and never removes one.
 
 ### PC control
 
@@ -121,7 +121,7 @@ Commands use the same broker in the other direction. Zigbee2MQTT turns them into
 | Home API | `home-api/` | `~/.local/share/home-automation-api/runtime` |
 | PC control | `js/pc_control/` | Runs from `~/raspi` |
 
-To deploy an extension or the external converter, install the reviewed file from `~/raspi` into its runtime folder. Back up the previous file, then restart the bridge with an empty message on `lzig/bridge/request/restart`. For the observer, `py/influx/user/deploy-telemetry.sh` does this together with an Influx writer release. Loading code over MQTT is disabled on Silent (see below). The full procedure is in [zigbee2mqtt/README.md](zigbee2mqtt/README.md).
+To deploy an extension or the external converter, install the reviewed file from `~/raspi` into its runtime folder. Back up the previous file, then restart the bridge with an empty message on `lzig/bridge/request/restart`. For the observer, `py/influx/user/deploy-telemetry.sh` does this together with an Influx writer release. Loading code over MQTT is disabled on Silent (see below). The full procedure is in [zigbee2mqtt/README.md](../zigbee2mqtt/README.md).
 
 ## What we customise in Zigbee2MQTT
 

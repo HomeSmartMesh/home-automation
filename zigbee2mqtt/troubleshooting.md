@@ -1,6 +1,6 @@
 # Zigbee2MQTT troubleshooting (focus: Eurotronic Spirit TRVs)
 
-This folder is used by the `zigbee2mqtt.service` systemd unit which runs Zigbee2MQTT from `/opt/zigbee2mqtt` with data in `/opt/zigbee2mqtt/data`.
+This folder is used by the `zigbee2mqtt.service` systemd unit which runs Zigbee2MQTT from `~/.local/share/zigbee2mqtt-staging/2.14.4/app` with data in `live-data` beside it. `/opt/zigbee2mqtt` is the older installation and is not used.
 
 ## Quick context: what happened with `living heat`
 
@@ -82,7 +82,7 @@ From the Home Automation checkout, point the collector at one Zigbee2MQTT run di
 
 ```bash
 python3 zigbee2mqtt/valve_reports.py --device "living heat" \
-  --log-dir /opt/zigbee2mqtt/data/log/<run-directory>
+  --log-dir ~/.local/share/zigbee2mqtt-staging/2.14.4/live-data/log/<run-directory>
 ```
 
 The output separates the latest decoded Zigbee frame from actual thermostat attribute reports. It includes the capture's last received frame across devices, the report count and gaps within that capture. Check this coverage before drawing conclusions about silence. A log that stopped rotating or an inactive log source cannot show whether a valve is reachable now. The collector does not publish to MQTT.
@@ -221,7 +221,7 @@ This avoids adding “one router per TRV”; often **one well-placed router** ca
 
 Our config has:
 
-- `/opt/zigbee2mqtt/data/configuration.yaml`: `permit_join: false`
+- `~/.local/share/zigbee2mqtt-staging/2.14.4/live-data/configuration.yaml`: `permit_join: false`
 
 This is good default hygiene.
 

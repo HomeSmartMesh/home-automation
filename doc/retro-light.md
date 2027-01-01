@@ -32,7 +32,7 @@ The [STM32 output code](https://github.com/STM32Libs/f103_serial_dimmer/blob/e37
 
 ### Existing startup automation
 
-The startup behavior is intentional. The STM32 starts at 800 on all channels so the light comes up dim on its own. The running [pc_power handler](js/pc_control/pc.js) raises all channels to 3000 once a status report reaches the server with sync present and channel 1 at 800. The original rule uses that report as evidence that the controller is responding.
+The startup behavior is intentional. The STM32 starts at 800 on all channels so the light comes up dim on its own. The running [pc_power handler](../js/pc_control/pc.js) raises all channels to 3000 once a status report reaches the server with sync present and channel 1 at 800. The original rule uses that report as evidence that the controller is responding.
 
 A later status report can satisfy the same condition, including during a reconnect or when a scene deliberately sets channel 1 to 800. When scenes are introduced, keep the low standalone startup and define when the server should apply its startup brightness. The future handler should validate all eight reported levels and distinguish a new dimmer startup from routine status traffic. An ESP reconnect by itself does not establish that the STM32 rebooted.
 
