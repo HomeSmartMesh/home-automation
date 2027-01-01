@@ -29,7 +29,7 @@ Heating and switches in the browser on port 4000, written with Astro. Retired by
 - **Shared state:** it could use the Home API for the office poster light and the living room valve, with `HOME_AUTOMATION_SHARED=1`. That stayed off on silent.
 - **Code:** the archived repository [astro-home-control](https://github.com/MicroWebStacks/astro-home-control). Its last deployed commit is `aa21c6d`.
 - **Build:** Node 20, `corepack pnpm@8.15.9 install --frozen-lockfile`, then `corepack pnpm@8.15.9 run build`. It has open security advisories, so update its packages first.
-- **Run:** `node server/server.js` in the checkout, with `SERVER`, `SERVER_HOST`, `SERVER_PORT=4000` and `MQTT_HOST`. The user service was [`archive/home-web/home-web.service`](https://github.com/HomeSmartMesh/home-automation/tree/e276979/archive/home-web).
+- **Run:** `node server/server.js` in the checkout, with `SERVER`, `SERVER_HOST`, `SERVER_PORT=4000` and `MQTT_HOST`. Its last settings and logs are in Google Drive, `Projects/home-automation/silent`. The user service was [`archive/home-web/home-web.service`](https://github.com/HomeSmartMesh/home-automation/tree/e276979/archive/home-web).
 - **Monitor:** it isn't in [service_health.py](../../home-api/service_health.py) any more. While a service is listed there and doesn't run, the monitor raises an urgent warning.
 
 ## Others

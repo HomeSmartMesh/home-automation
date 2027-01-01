@@ -8,6 +8,10 @@ Status: Open
 
 2027-01-01, later: The Home Webapp is retired: its service on silent is stopped and disabled, nothing listens on port 4000, and the monitor no longer checks it. Its page moved from `archive/home-web` into the history.
 
+2027-01-01, afternoon: Merged as [PR 57](https://github.com/HomeSmartMesh/home-automation/pull/57), with the link fixes in electro-context and both websites. silent has the merged state in `~/raspi`. No service was restarted. All home services run, none has failed, and fresh readings arrive in InfluxDB.
+
+2027-01-01, afternoon: The settings, logs and unit file of the Home Webapp are in Google Drive, `Projects/home-automation/silent/home-web-silent-2027-01-01.zip`. The copy was read back and compared. After that, `~/websites/astro-home-control` and the unit file were deleted on silent.
+
 ## Old branches
 
 To delete after the merge. `heat_svg` has one commit that was never merged, an experiment that scrolls an SVG. The others are merged experiments, or package updates for removed folders.
