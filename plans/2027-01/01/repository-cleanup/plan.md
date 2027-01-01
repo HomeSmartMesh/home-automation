@@ -26,8 +26,8 @@ Most of the repository was code that no longer ran. 486 of 731 files were remove
 - [x] Take out of `~/raspi` on silent what stayed there because git ignored it: old packages, a Python cache and a log of 2023.
 - [x] Delete them for good. Never use `git clean -fdx` in `~/raspi`: `.env`, `py/influx/.env`, `zigbee2mqtt/backups` and the firmware files exist only on silent, and two services use `py/influx/venv`.
 - [ ] Remove the disabled system unit `watchbots`, whose folder is gone. It needs `sudo`.
-- [ ] Mosquitto: silent reads `/etc/mosquitto/mosquitto.conf`, which differs from our [copy](../../../../mosquitto/mosquitto.conf). Replace the copy.
-- [ ] Grafana: the dashboards in use are only in its database. Export them and replace the files in [grafana/provisioning](../../../../grafana/provisioning), which silent does not load. `Last Days nrf` and `SensorTag Compare` belong to retired sensors.
+- [x] Mosquitto: our [copy](../../../../mosquitto/mosquitto.conf) has the settings that silent uses.
+- [x] Grafana: the owner decided against JSON exports, because the dashboards change all the time and the format depends on the version. A [page](../../../../grafana/README.md) describes them instead.
 - [ ] The blind, its two buttons and two ESPHome sensors are still in `devices.yaml`, and the first three in `home-api/battery-inventory.yaml`, which running services read. Remove them together with the devices in Zigbee2MQTT.
 - [x] Merge the link fixes in the other repositories.
 - [x] Delete the old branches listed in [implementation.md](implementation.md#old-branches).

@@ -71,7 +71,7 @@ The copy of `configuration.yaml` and `database.db` in `zigbee2mqtt/data` was fro
 | SSH keys of silent | `~/.ssh` **Secret**. A new machine can also get new ones |
 | Service definitions | `~/.config/systemd/user`, and in `/etc/systemd/system`: `zigbee2mqtt.service`, `hue.service.d`, `zigbee2mqtt.service.d`, `loki.service`, `promtail.service`, `silent-dashboard-http.service`. Also `/lib/systemd/system/hue.service` |
 | System settings | `/etc/udev/rules.d/99-*.rules`, `/etc/mosquitto`, `/etc/telegraf/telegraf.conf` (**Secret**, holds a token), `/etc/grafana/grafana.ini`, `/etc/sudoers.d` |
-| Grafana | `/var/lib/grafana/grafana.db`. Dashboards in `grafana/provisioning` are in git, but edits made in the browser are only here |
+| Grafana | `/var/lib/grafana/grafana.db`. The dashboards exist only here. [grafana/README.md](../../../../grafana/README.md) describes them |
 | Two folders that are not git checkouts | `~/apps/silent-dashboard` (28 KB) and `~/apps/home-3d` (5 MB) |
 
 Claude and Codex only need a new sign-in.
