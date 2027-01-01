@@ -2,7 +2,7 @@
 
 | Plan | Next action |
 | --- | --- |
-| [Cleanup of this repository](2027-01/01/repository-cleanup/plan.md#left-to-do) | Pull on silent, then replace the Mosquitto settings and the Grafana dashboards with the real ones |
+| [Cleanup of this repository](2027-01/01/repository-cleanup/plan.md#left-to-do) | Delete the old branches, then replace the Mosquitto settings and the Grafana dashboards with the real ones |
 | [Dependency updates on silent](2026-12/29/dependency-updates/plan.md) | Installed. With the owner at home: try the PC, Sonos and retro buttons, a PC shutdown and one window, then remove the rollback copies on silent |
 | [Upkeep of silent and the home](2026-12/28/silent-upkeep/plan.md) | Restart silent, replace the bathroom switch battery, sign in to Blink, stop the warnings of the valves without batteries |
 | [Backup of silent and a move to another machine](2026-12/27/silent-backup/plan.md#open-points) | Renew the secrets zip, copy the sensor history to OneDrive |
