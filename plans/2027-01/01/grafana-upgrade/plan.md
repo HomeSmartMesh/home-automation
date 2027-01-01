@@ -14,12 +14,14 @@ A copy of silent's database, and Grafana 13.4.1 for Windows from grafana.com. Th
 
 ## Upgrade
 
+Done by the owner on 2027-01-01 at 15:14 with the script below. At 15:19 Grafana 13.4.1 had been running since then without a restart. All 22 dashboards were there, and the 133 panel queries gave data or were empty as in the test. The only failing query is the known empty one in Home.
+
 The owner runs [grafana_upgrade.sh](grafana_upgrade.sh) on silent with `sudo`, a copy is in `~/backups`. It downloads the package, stops Grafana, copies `/var/lib/grafana` to `/var/lib/grafana.before-13.4.1`, upgrades only Grafana and waits until it answers. The sensor history is in InfluxDB and isn't touched.
 
 Don't run `sudo apt upgrade` before, it takes Grafana along without the copy.
 
-- [ ] The version is 13.4.1, and the log has no new errors
-- [ ] The dashboards show data
+- [x] The version is 13.4.1, and the log has no new errors
+- [x] The dashboards show data
 - [ ] Later: delete `/var/lib/grafana.before-13.4.1`
 
 Rollback: `sudo bash ~/backups/grafana_upgrade.sh --rollback`. It installs 9.5.2 again and puts the saved data back. Changes made in Grafana since the upgrade are kept beside it, but not in use.

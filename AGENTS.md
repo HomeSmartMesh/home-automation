@@ -4,6 +4,10 @@ Most home services are user services, so check them with `systemctl --user` and 
 
 For how Zigbee data moves from devices through Zigbee2MQTT, our extensions and MQTT to its consumers, read [zigbee-data-flow.md](doc/zigbee-data-flow.md).
 
+## Plans
+
+Plans and their progress are committed directly to `main`, without a branch or pull request of their own. Rule of the owner, 2027-01-01.
+
 ## Dependency updates
 
 A merged update of `package-lock.json` or `requirements.txt` changes nothing on silent until it is installed there. Whoever merges one without access to silent writes the install steps, checks and rollback as a plan and lists it in [plans/open.md](plans/open.md).
