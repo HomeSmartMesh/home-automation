@@ -23,7 +23,8 @@ Most of the repository was code that no longer ran. 486 of 731 files were remove
 
 - [x] Pull on silent in `~/raspi`, and check the services.
 - [x] Home Webapp on silent: settings and logs saved to Google Drive, then the checkout and the unit file deleted.
-- [ ] Delete what stays behind in `~/raspi` on silent because git ignored it: `archive/watchbots/node_modules` (8.5 MB), and a cache and a log of 2023 in `py/thread_tags`. Never use `git clean -fdx` there: `.env`, `py/influx/.env`, `zigbee2mqtt/backups` and the firmware files exist only on silent, and two services use `py/influx/venv`.
+- [x] Take out of `~/raspi` on silent what stayed there because git ignored it: old packages, a Python cache and a log of 2023.
+- [ ] Delete them for good with `sudo`, because a part belongs to root: `~/raspi-leftovers-2027-01-01`, 8.5 MB. Never use `git clean -fdx` in `~/raspi`: `.env`, `py/influx/.env`, `zigbee2mqtt/backups` and the firmware files exist only on silent, and two services use `py/influx/venv`.
 - [ ] Remove the disabled system unit `watchbots`, whose folder is gone. It needs `sudo`.
 - [ ] Mosquitto: silent reads `/etc/mosquitto/mosquitto.conf`, which differs from our [copy](../../../../mosquitto/mosquitto.conf). Replace the copy.
 - [ ] Grafana: the dashboards in use are only in its database. Export them and replace the files in [grafana/provisioning](../../../../grafana/provisioning), which silent does not load. `Last Days nrf` and `SensorTag Compare` belong to retired sensors.

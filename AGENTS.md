@@ -8,6 +8,8 @@ For how Zigbee data moves from devices through Zigbee2MQTT, our extensions and M
 
 A merged update of `package-lock.json` or `requirements.txt` changes nothing on silent until it is installed there. Whoever merges one without access to silent writes the install steps, checks and rollback as a plan and lists it in [plans/open.md](plans/open.md).
 
+Commit changes that only touch `plans/` directly to `main`. They need no branch and no pull request.
+
 ## Independent of machine and agent
 
 Rule of the owner, 2026-12-26. Any computer and any AI agent must be able to continue the work from a fresh clone.
